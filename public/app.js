@@ -1,5 +1,6 @@
 /* The frame around the screens: login, menu, addresses, live updates, reminders bar. */
-import { S, $, L, esc, boss, dev, get, post, put, hooks, icon, ib, btn, fld, form, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, clock, two, Oops, api, JOB, pair } from "/lib.js";
+import { S, $, L, esc, boss, dev, get, post, put, hooks, icon, ib, btn, fld, form, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, clock, two, Oops, api, JOB, pair, face, CR } from "/lib.js";
+import { find, wire } from "/cmd.js";
 import "/pages/work.js";
 import "/pages/clients.js";
 import "/pages/money.js";
@@ -14,7 +15,7 @@ const lang = () => { document.documentElement.lang = S.lang; document.documentEl
 const plain = (on) => document.body.classList.toggle("plain", on);
 
 /* ---- before login ---- */
-function door(html, title) { plain(true); shut(); $("side").innerHTML = $("top").innerHTML = $("bot").innerHTML = $("bars").innerHTML = ""; $("view").innerHTML = `<div class="door"><div class="logo">CTRL</div><h1>${title}</h1>${html}<p><button type="button" class="lk2" data-a="door-lang">${L("English", "العربية")}</button></p></div>`; }
+function door(html, title) { plain(true); shut(); $("side").innerHTML = $("top").innerHTML = $("bot").innerHTML = $("bars").innerHTML = ""; $("view").innerHTML = `<div class="door"><div class="logo"><span class="fr1">${CR}CTRL</span></div><h1>${title}</h1>${html}<p><button type="button" class="lk2" data-a="door-lang">${L("English", "العربية")}</button></p></div>`; }
 const pass = (name, label, ac) => fld(name, label, { type: "password", req: true, ex: `autocomplete="${ac}" minlength="8" maxlength="200"` });
 let where = "login";
 function doors(w) {
@@ -27,7 +28,7 @@ A["door-lang"] = () => { S.lang = S.lang === "ar" ? "en" : "ar"; lang(); doors(w
 F.setup = async (b) => { await post("/setup", b); await enter(); };
 F.login = async (b) => { await post("/login", b); await enter(); };
 F.newpass = async (b) => { await put("/me", b); await enter(); };
-hooks.login = () => { V.seq++; if (!S.boot && where === "login" && document.body.classList.contains("plain")) return; S.boot = null; V.page = V.data = null; V.base = ""; S.vd = false; nav.own = nav.want = false; stopLive(); forget(); doors("login"); };
+hooks.login = () => { V.seq++; if (!S.boot && where === "login" && document.body.classList.contains("plain")) return; S.boot = null; V.page = V.data = null; V.base = ""; S.vd = false; nav.own = nav.want = false; stopLive(); forget(); if ($("cmd").open) $("cmd").close(); doors("login"); };
 const forget = () => { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage("forget"); };
 A.logout = async () => {
   if (!(await ask(L("تسجيل الخروج من هذا الجهاز؟", "Log out on this device?"), L("خروج", "Log out")))) return;
@@ -38,7 +39,7 @@ async function enter() {
   const st = await get("/state");
   if (st.setup) return doors("setup"); if (!st.user) return doors("login");
   S.lang = st.user.lang; lang(); if (st.user.must_change) return doors("change");
-  await refresh.boot(); plain(false); live(); await start(); route(); resub();
+  await refresh.boot(); plain(false); live(); await start(); route(); resub(); try { if (sessionStorage.getItem("siteTour.run")) tourOn().catch(() => {}); } catch {}
 }
 
 /* a phone that already allowed notifications keeps getting them after a new login */
@@ -52,10 +53,20 @@ const parent = { client: "clients", plan: "calendar", me: "me" };
 function frame() {
   if (!S.boot) return; const cur = parent[V.base] || V.base, it = items(), badge = (k) => (k === "chat" && S.boot.chat ? `<bdi class="bdg">${S.boot.chat}</bdi>` : "");
   const a = ([k, x, i], c) => `<a class="${c}" href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${icon(i)}<span>${x}</span>${badge(k)}</a>`;
-  $("side").innerHTML = `<div class="logo">CTRL</div><nav>${it.map((x) => a(x, "nav")).join("")}</nav><div class="mefoot"><a class="nav" href="#/me" ${cur === "me" ? 'aria-current="page"' : ""}>${icon("user")}<span>${esc(S.boot.user.name[S.lang])}</span></a></div>`;
-  $("bot").innerHTML = it.slice(0, 4).map((x) => a(x, "")).join("") + `<button type="button" data-a="more" ${it.slice(4).some((x) => x[0] === cur) || cur === "me" ? 'aria-current="page"' : ""}>${icon("menu")}<span>${L("المزيد", "More")}</span></button>`;
+  $("side").innerHTML = `<div class="logo">CTRL</div><nav data-tour="menu">${it.map((x) => a(x, `nav ${["clients", "money", "settings"].includes(x[0]) || (x[0] === "refs" && !boss()) ? "gap" : ""}`)).join("")}</nav><div class="mefoot"><button type="button" class="nav" data-a="tour">${icon("compass")}<span>${L("جولة تعريفية", "Take the tour")}</span></button><a class="nav" href="#/me" ${cur === "me" ? 'aria-current="page"' : ""}>${face(S.boot.user.id)}<span>${esc(S.boot.user.name[S.lang])}</span></a></div>`;
+  $("bot").dataset.tour = "bottom"; $("bot").innerHTML = it.slice(0, 4).map((x) => a(x, "")).join("") + `<button type="button" data-a="more" data-tour="more" ${it.slice(4).some((x) => x[0] === cur) || cur === "me" ? 'aria-current="page"' : ""}>${icon("menu")}<span>${L("المزيد", "More")}</span></button>`;
 }
-A.more = () => dlg(L("المزيد", "More"), `<ul class="list">${[...items().slice(4), ["me", L("حسابي", "My account"), "user"]].map(([k, x, i]) => `<li><a class="r" href="#/${k}">${icon(i)}<div><b>${x}</b></div></a></li>`).join("")}</ul>`);
+A.more = () => dlg(L("المزيد", "More"), `<ul class="list">${[...items().slice(4), ["me", L("حسابي", "My account"), "user"]].map(([k, x, i]) => `<li><a class="r" href="#/${k}">${icon(i)}<div><b>${x}</b></div></a></li>`).join("")}<li><button type="button" class="r" data-a="tour">${icon("compass")}<div><b>${L("جولة تعريفية", "Take the tour")}</b></div></button></li></ul>`);
+/* the tour is a separate file, fetched when someone opens it or when it goes on after a language change */
+let tourJs = null;
+const tourOn = () => (tourJs ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/tour/site-tour.js"; s.onload = ok; s.onerror = () => { tourJs = null; s.remove(); no(new Oops(L("لم تُفتح الجولة، تأكد من الإنترنت", "The tour didn't open, check your internet"))); }; document.head.append(s); })).then(() => import("/tour/tours.js")).then((m) => m.ready());
+A.tour = async (id) => { if ($("dlg").open) { if (!(await leave())) return; shut(); await calm(); } toured(); const T = await tourOn(); id ? T.start(id) : T.menu(); };
+const tkey = () => `toured:${S.boot.user.id}`, toured = () => { try { localStorage.setItem(tkey(), "1"); } catch {} const e = $("newhere"); if (e) e.remove(); };
+A["tour-no"] = toured; S.newHere = () => { try { return !localStorage.getItem(tkey()); } catch { return false; } };
+A.find = () => find(items); wire((f) => run($("cmd"), f));
+// the letter's place on the keyboard, so it also works while typing Arabic
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK" && S.boot) { e.preventDefault(); $("cmd").open ? $("cmd").close() : A.find(); } });
+const KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 
 /* ---- the bars above a screen: no internet, running timer, still working? ---- */
 let oldAt = "";
@@ -105,7 +116,7 @@ addEventListener("popstate", async () => {
   let to = history.state && history.state.i; if (to == null) history.replaceState({ i: to = nav.i + 1 }, "", location.hash || "#/today");
   const d = to - nav.i; if (nav.skip) { nav.i = to; nav.skip = false; if (nav.want) { nav.want = false; step(back(), 1); } return; }
   if (!S.boot) { nav.i = to; return; }
-  if ($("ask").open) { $("ask").close(""); if (d) jump(-d); return; }
+  for (const k of ["ask", "cmd"]) if ($(k).open) { $(k).close(""); if (d) jump(-d); return; }
   const open = $("dlg").open, typed = open ? S.dirty : S.vd && location.hash !== back() && !isOver(location.hash);
   if (typed && d) {
     jump(-d); if (!(await (open ? leave() : sure()))) return; await calm(); S.dirty = S.vd = false; history.go(d); return;
@@ -131,21 +142,21 @@ async function route() {
 }
 async function draw(top, live = false) {
   const pg = P[V.base], seq = ++V.seq, view = $("view"); V.page = pg; frame();
-  if (top) { S.vd = false; view.innerHTML = `<p class="mute wait">${L("لحظة...", "Loading...")}</p>`; $("top").innerHTML = `<h1>${pg.title(V.args)}</h1>`; }
+  if (top) { S.vd = false; view.innerHTML = `<div class="wait" role="status"><span class="sr">${L("لحظة...", "Loading...")}</span><i></i><i></i><i></i></div>`; $("top").innerHTML = `<h1>${pg.title(V.args)}</h1>`; }
   try {
     const data = await pg.load(...V.args); if (seq !== V.seq || (live && S.vd)) return; V.data = data;
     // what you typed into a form on the page stays when something else on the page changes
     const kept = top ? [] : [...view.querySelectorAll("form[data-touched]")].filter((x) => x !== S.sending).map((x) => [x.dataset.f, x.dataset.req, [...x.elements].map((e) => [e.name, e.type === "checkbox" ? e.checked : e.value])]);
     const y = view.scrollTop, f = document.activeElement, key = !top && f && view.contains(f) && (f.id || (f.dataset && f.dataset.a && `[data-a="${f.dataset.a}"][data-v="${CSS.escape(f.dataset.v || "")}"]`));
     if (!top && pg.patch && pg.patch(data)) return head(pg, data);
-    view.className = "view " + (pg.cls || ""); view.innerHTML = pg.view(data, ...V.args); head(pg, data); if (pg.after) pg.after(data, top);
+    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); head(pg, data); if (pg.after) pg.after(data, top);
     for (const [n, req, l] of kept) { const x = view.querySelector(`form[data-f="${n}"]`); if (!x || x.elements.length !== l.length) continue; x.dataset.touched = 1; if (req) x.dataset.req = req; l.forEach(([k, v], i) => { const e = x.elements[i]; if (e.name !== k || e.type === "file") return; if (e.type === "checkbox") e.checked = v; else e.value = v; }); }
     if (!top) S.vd = !!view.querySelector("form[data-touched]:not([data-f=lead-find])");
-    view.scrollTop = top ? 0 : y; if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }
+    view.scrollTop = top ? 0 : y; const tb = view.querySelector(".tabs [aria-current]"); if (tb && tb.parentElement.scrollWidth > tb.parentElement.clientWidth) tb.scrollIntoView({ block: "nearest", inline: "center" }); if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }
   } catch (e) { if (seq !== V.seq || e.code === "login") return; if (!(e instanceof Oops)) report(e); if (top || !V.data) view.innerHTML = `<div class="ask1"><div><b>${esc(e instanceof Oops ? e.message : L("حدث خطأ بهذه الصفحة", "Something went wrong on this page"))}</b></div>${btn("again", "", L("جرّب مرة ثانية", "Try again"), "p")}</div>`; else if (e.code !== "offline") toast(e.message); }
 }
 let bellN = 0;
-function head(pg, data) { const t = pg.title(V.args, data); document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend">${pg.tools ? pg.tools(data, ...V.args) : ""}<button type="button" class="ic" data-a="bell" id="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; bell(); }
+function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; bell(); }
 function bell() { bellN = S.boot.unread; const b = $("bell"); if (b) { b.classList.toggle("on", bellN > 0); b.querySelector("i").textContent = bellN > 9 ? "9+" : bellN || ""; } }
 refresh.page = () => draw(false);
 A.bell = async () => {
@@ -220,6 +231,6 @@ addEventListener("error", (e) => report(e.error || e)); addEventListener("unhand
 
 /* a new version of the system: the page reloads by itself at a moment when nothing is open or typed */
 let newer = false;
-function renew() { if (!newer || S.sends || S.rec || $("dlg").open || S.dirty || S.vd || $("ask").open || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value)) return false; newer = false; location.reload(); return true; }
+function renew() { if (!newer || S.sends || S.rec || $("dlg").open || S.dirty || S.vd || $("ask").open || $("cmd").open || S.tour || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value)) return false; newer = false; location.reload(); return true; }
 if ("serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) { newer = true; if (document.hidden) renew(); } }); navigator.serviceWorker.register("/sw.js").catch(() => {}); setInterval(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {}), 30 * 60e3); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) go(e.data.go); }); }
 lang(); enter().catch((e) => { door(`<p>${esc(e.message)}</p>${btn("reload", "", L("جرّب مرة ثانية", "Try again"), "p")}`, "CTRL"); }); A.reload = () => location.reload();

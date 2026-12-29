@@ -1,0 +1,50 @@
+/* Ctrl K: one box that finds a client, a task or a page, and starts the common actions. */
+import { S, $, L, esc, boss, dev, get, icon, A, go, day, today, mark, face, tmark, people, STAGE } from "/lib.js";
+const C = { rows: [], at: 0, all: [] };
+const both = (f) => { const l = S.lang; S.lang = "ar"; const a = f(); S.lang = "en"; const b = f(); S.lang = l; return [a, b]; };
+// أ إ آ are typed as ا, and ة as ه; marks over the letters don't count
+const plain = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u064B-\u065F\u0670\u0300-\u036f\u0640]/g, "").replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627").replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064a");
+const act = (ic, f, run) => { const [ar, en] = both(f); return { g: 0, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: S.lang === "ar" ? ar : en, k: `${ar} ${en}`, run }; };
+function base(pages) {
+  const go1 = (h, a, ...x) => async () => { await go(h); if (location.hash === h) await A[a](...x); };
+  return [
+    act("plus", () => L("مهمة جديدة", "New task"), () => A["task-new"]("")),
+    ...(boss() ? [act("clapperboard", () => L("موعد تصوير جديد", "New shoot"), () => A["shoot-new"]("")), act("wallet", () => L("تسجيل دفعة", "Record payment"), go1("#/money/payments", "pay-new", "")), act("receipt", () => L("فاتورة جديدة", "New invoice"), go1("#/money/invoices", "inv-new", "")), act("users", () => L("زبون جديد", "New client"), () => A["client-new"]())] : []),
+    act("hand-heart", () => L("شكر زميل", "Give a shoutout"), go1("#/team", "shout")),
+    ...(S.boot.timer ? [act("square", () => L("إيقاف المؤقت", "Stop the timer"), () => A.stop())] : []),
+    act("compass", () => L("جولة تعريفية", "Take the tour"), () => A.tour()),
+    ...both(pages)[0].map(([k, ar, ic], i) => { const en = both(pages)[1][i][1]; return { g: 1, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: L(ar, en), k: `${ar} ${en}`, run: () => go(`#/${k}`) }; }),
+    ...(boss() ? S.boot.clients.map((c) => ({ g: 2, pic: mark(c.id, c.name), t: c.name, s: c.active ? "" : L("متوقف", "Stopped"), k: `${c.name} ${c.phone || ""}`, run: () => go(`#/client/${c.id}`) })) : []),
+    ...(boss() ? people().map((u) => ({ g: 3, pic: face(u.id), t: u.name[S.lang], s: L("تقرير الشهر", "Month report"), k: `${u.name.ar} ${u.name.en}`, run: () => go(`#/reports/member/${today().slice(0, 7)}/${u.id}`) })) : [])
+  ];
+}
+const G = () => [L("إجراءات", "Actions"), L("الصفحات", "Pages"), L("الزبائن", "Clients"), L("الفريق", "Team"), L("المهام", "Tasks")];
+function search(q) {
+  const w = plain(q).split(/\s+/).filter(Boolean); if (!w.length) return C.all.filter((x) => x.g < 2);
+  const hit = C.all.map((x) => { const k = " " + x.p; if (!w.every((y) => k.includes(y))) return null; return { x, s: k.startsWith(" " + w[0]) ? 0 : k.includes(" " + w[0]) ? 1 : 2 }; }).filter(Boolean).sort((a, b) => a.s - b.s);
+  const n = {}; return hit.map((h) => h.x).filter((x) => (n[x.g] = (n[x.g] || 0) + 1) <= 6).sort((a, b) => a.g - b.g);
+}
+function draw() {
+  const l = $("cmdl"); if (!l) return; C.rows = search($("cmdq").value); C.at = Math.min(C.at, Math.max(0, C.rows.length - 1)); let g = -1;
+  l.innerHTML = C.rows.map((x, i) => `${x.g !== g ? `<li class="gh" role="presentation">${G()[g = x.g]}</li>` : ""}<li role="option" id="cmd${i}" data-n="${i}" aria-selected="${i === C.at}">${x.pic}<span>${esc(x.t)}</span>${x.s ? `<small>${x.s}</small>` : ""}</li>`).join("") || `<li class="gh">${L("لا توجد نتيجة. جرّب اسم زبون أو مهمة.", "Nothing found. Try a client or a task.")}</li>`; mark1();
+}
+function mark1() { $("cmdl").querySelectorAll("[role=option]").forEach((e, i) => { e.setAttribute("aria-selected", i === C.at); if (i === C.at) e.scrollIntoView({ block: "nearest" }); }); $("cmdq").setAttribute("aria-activedescendant", C.rows.length ? `cmd${C.at}` : ""); }
+async function run(i) { const x = C.rows[i]; if (!x) return; $("cmd").close(); await x.run(); }
+export function find(pages) {
+  const d = $("cmd"); if (!S.boot || d.open || $("dlg").open || $("ask").open || document.body.classList.contains("plain")) return;
+  C.all = base(pages).map((x) => ({ ...x, p: plain(x.k) })); C.at = 0;
+  d.innerHTML = `<div class="cq">${icon("search")}<input id="cmdq" type="text" role="combobox" aria-expanded="true" aria-controls="cmdl" aria-autocomplete="list" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="${L("زبون، مهمة، صفحة أو إجراء", "A client, task, page or action")}" aria-label="${L("بحث", "Search")}"><button type="button" class="ic" id="cmdx" aria-label="${L("إغلاق", "Close")}">${icon("x")}</button></div><ul id="cmdl" role="listbox" aria-label="${L("النتائج", "Results")}"></ul>`;
+  d.showModal(); draw(); $("cmdq").focus();
+  get("/tasks").then((r) => { if (!d.open) return; C.all.push(...[...r.open, ...r.done].map((t) => ({ g: 4, pic: tmark(t), t: t.title, s: t.stage === 4 ? STAGE()[4] : `${STAGE()[t.stage]}${L("، ", ", ")}${day(t.due)}`, p: plain(`${t.title} ${t.client || ""}`), run: () => go(`#/task/${t.id}`) }))); if ($("cmdq").value) draw(); }).catch(() => {});
+}
+export function wire(onRun) {
+  const d = $("cmd");
+  d.addEventListener("input", () => { C.at = 0; draw(); }); d.addEventListener("close", () => { d.innerHTML = ""; });
+  d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("#cmdx")) return d.close(); const l = e.target.closest("[data-n]"); if (l) onRun(() => run(Number(l.dataset.n))); });
+  d.addEventListener("pointermove", (e) => { const l = e.target.closest("[data-n]"); if (l && Number(l.dataset.n) !== C.at) { C.at = Number(l.dataset.n); d.querySelectorAll("[role=option]").forEach((x, i) => x.setAttribute("aria-selected", i === C.at)); } });
+  d.addEventListener("keydown", (e) => {
+    if (e.isComposing) return; const n = C.rows.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) { C.at = (C.at + (e.key === "ArrowDown" ? 1 : n - 1)) % n; mark1(); } }
+    else if (e.key === "Enter" && e.target.id === "cmdq") { e.preventDefault(); onRun(() => run(C.at)); }
+  });
+}

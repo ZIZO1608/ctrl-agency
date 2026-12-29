@@ -66,6 +66,23 @@ export const user = (i) => { const u = S.boot.users.find((x) => x.id === i); ret
 export const clientOf = (i) => S.boot.clients.find((x) => x.id === i);
 export const people = () => S.boot.users.filter((u) => u.active);
 
+/* ---- faces: every client keeps one colour and letter on all screens, every person a round one ---- */
+const COMMON = /^(كافيه|كافي|مطعم|مقهى|عيادة|بوتيك|صالون|محل|محلات|شركة|مكتب|مركز|معرض|متجر|دكتور|دكتورة|د\.|cafe|restaurant|clinic|boutique|salon|shop|the|dr\.?)\s+/i;
+const letter = (n) => { const t = String(n || "").trim().replace(COMMON, "").replace(/^ال(?=\S{2})/, ""); const l = Array.from((t || String(n || "?")).replace(/[\u064B-\u065F\u0670]/g, "").split(/\s+/)[0]); return esc((l[0] || "?").toUpperCase() + (l[1] || "")); };
+export const hue = (i) => `h${(Number(i) || 0) % 9}`;
+export const mark = (i, name, c = "") => `<i class="mk ${hue(i)} ${c}" aria-hidden="true">${letter(name ?? (clientOf(i) || {}).name)}</i>`;
+export const face = (i, c = "") => `<i class="mk p ${hue(i)} ${c}" aria-hidden="true">${letter(user(i))}</i>`;
+export const faces = (l) => `<span class="fcs">${l.map((i) => face(i)).join("")}</span>`;
+const KI = { post: "image", reel: "clapperboard", story: "smartphone", design: "pen-tool", print: "printer", other: "layers" };
+export const kico = (k, c = "sm") => icon(KI[k] || "layers", c);
+export const tmark = (t) => (t.client_id ? mark(t.client_id, t.client) : `<i class="mk n" aria-hidden="true">${kico(t.kind)}</i>`);
+/* camera corners around the one thing that matters on a screen */
+export const CR = '<i class="cr" aria-hidden="true"></i>';
+/* a package as film frames: one frame for each piece, filled when used */
+export const frames = (a, n) => `<span class="frs ${a > n ? "over" : ""}" aria-hidden="true">${Array.from({ length: Math.max(n, Math.min(a, 24)) }, (_, i) => `<i class="${i < a ? "on" : ""} ${i >= n ? "x" : ""}"></i>`).join("")}</span>`;
+/* Arabic counts have their own words for one, two and a few */
+export const count = (n, one, two, few, many, en, ens) => L(n === 1 ? one : n === 2 ? two : `<bdi>${n}</bdi> ${n % 100 > 2 && n % 100 < 11 ? few : many}`, `<bdi>${n}</bdi> ${n === 1 ? en : ens}`);
+
 /* ---- building blocks ---- */
 export const btn = (a, v, x, c = "", ex = "") => `<button type="button" class="btn ${c}" data-a="${a}" data-v="${esc(v)}" ${ex}>${x}</button>`;
 export const ib = (a, v, ic, label, c = "") => `<button type="button" class="ic ${c}" data-a="${a}" data-v="${esc(v)}" aria-label="${esc(label)}" title="${esc(label)}">${icon(ic)}</button>`;
@@ -85,20 +102,20 @@ export function fld(name, label, { v = "", type = "text", req = false, hint = ""
 export const pair = (...x) => `<div class="pair">${x.join("")}</div>`;
 export const check = (name, label, on, value = "1") => `<label class="chk"><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}> <span>${label}</span></label>`;
 export const seg = (a, items, cur, label = "") => `<div class="seg" role="group" ${label ? `aria-label="${esc(label)}"` : ""}>${items.map(([v, x]) => `<button type="button" data-a="${a}" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${x}</button>`).join("")}</div>`;
-export const tabs = (base, items, cur) => `<nav class="tabs">${items.map(([v, x]) => `<a href="#/${base}/${v}" ${v === cur ? 'aria-current="page"' : ""}>${x}</a>`).join("")}</nav>`;
+export const tabs = (base, items, cur) => `<nav class="tabs">${items.map(([v, x]) => `<a href="#/${base}/${v}" data-tour="tab-${v}" ${v === cur ? 'aria-current="page"' : ""}>${x}</a>`).join("")}</nav>`;
 export const monthNav = (base, m, ex = "") => `<div class="mnav"><a class="ic" href="#/${base}/${addMonths(m, -1)}" aria-label="${L("الشهر السابق", "Previous month")}">${icon("chevron-left", "flip")}</a><b>${month(m)}</b><a class="ic" href="#/${base}/${addMonths(m, 1)}" aria-label="${L("الشهر التالي", "Next month")}">${icon("chevron-right", "flip")}</a>${ex}</div>`;
-export const bar = (a, b) => `<div class="pg"><bdi dir="ltr">${b ? `${a}/${b}` : a}</bdi>${b ? `<i style="--w:${Math.min(100, (a / b) * 100)}%" class="${a > b ? "over" : ""}"></i>` : ""}</div>`;
+export const bar = (a, b) => `<div class="pg"><bdi dir="ltr">${b ? `${a}/${b}` : a}</bdi>${b && b <= 16 ? frames(a, b) : b ? `<i style="--w:${Math.min(100, (a / b) * 100)}%" class="${a > b ? "over" : ""}"></i>` : ""}</div>`;
 export const table = (heads, rows, empty) => rows.length ? `<div class="tw"><table><thead><tr>${heads.map((h) => (Array.isArray(h) ? `<th class="${h[1]}">${h[0]}</th>` : `<th>${h}</th>`)).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<p class="mute">${empty}</p>`;
 export const link = (url, t) => (/^https?:\/\//.test(url || "") ? `<a class="lk2" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${t || `<bdi>${esc(url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60))}</bdi>`} ${icon("external-link", "sm")}</a>` : "");
 export const wa = (phone, text) => { let p = String(phone || "").replace(/[^\d+]/g, ""); if (p.startsWith("+")) p = p.slice(1); else if (p.startsWith("00")) p = p.slice(2); else if (p.startsWith("09")) p = "963" + p.slice(1); return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
 export const site = () => (S.boot && S.boot.url) || location.origin;
 
 /* ---- messages and dialogs ---- */
-let tt; export const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("on"); if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } /* above an open dialog */ clearTimeout(tt); tt = setTimeout(() => { t.classList.remove("on"); if (t.hidePopover && t.matches(":popover-open")) t.hidePopover(); }, 4500); };
+let tt; export const toast = (m) => { const t = $("toast"); t.innerHTML = `<i></i>${esc(m)}`; t.classList.add("on"); if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } /* above an open dialog */ clearTimeout(tt); tt = setTimeout(() => { t.classList.remove("on"); if (t.hidePopover && t.matches(":popover-open")) t.hidePopover(); }, 4500); };
 let lastFocus = null;
 export function dlg(title, html, { wide = false, tools = "" } = {}) {
   const d = $("dlg"); if (!d.open) lastFocus = document.activeElement;
-  d.className = wide ? "wide" : ""; d.innerHTML = `<div class="hd"><h2 id="dt">${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
+  d.className = wide ? "wide" : ""; d.innerHTML = `<div class="hd"><h2 id="dt" tabindex="-1" autofocus>${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
   S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0;
 }
 export const closed = { fn: null };
