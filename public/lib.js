@@ -12,7 +12,7 @@ export const two = (s) => { const p = String(s || "").split("|"); return p.lengt
 /* ---- server ---- */
 export class Oops extends Error { constructor(m, code, status) { super(m); this.code = code; this.status = status; } }
 const offline = () => new Oops(L("لا يوجد اتصال بالإنترنت. لم يُحفظ شيء، جرّب مرة ثانية.", "No internet. Nothing was saved, try again."), "offline", 0);
-export const hooks = { login() {}, net() {} };
+export const hooks = { login() {}, net() {}, opened() {}, closed() {}, go() {} };
 async function read(r) {
   const j = await r.json().catch(() => ({}));
   if (r.ok) return j;
@@ -27,13 +27,14 @@ export async function api(method, url, body) {
   return read(r);
 }
 export const get = (u) => api("GET", u), post = (u, b) => api("POST", u, b), put = (u, b) => api("PUT", u, b), del = (u) => api("DELETE", u);
+S.sends = 0;   // files on their way: the page must not reload itself meanwhile
 export function upload(url, file, onPart, name = file.name || "file", type = file.type) {
-  return new Promise((ok, no) => {
+  S.sends++; return new Promise((ok, no) => {
     const x = new XMLHttpRequest(); x.open("POST", "/api" + url); x.setRequestHeader("x-ctrl", "1"); x.setRequestHeader("x-name", encodeURIComponent(name)); x.setRequestHeader("Content-Type", type || "application/octet-stream");
     x.upload.onprogress = (e) => { if (e.lengthComputable && onPart) onPart(e.loaded / e.total); };
     x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 401) hooks.login(); x.status < 300 ? ok(j) : no(new Oops(two(j.error) || L("لم يُرفع الملف", "The file wasn't uploaded"), j.code, x.status)); };
     x.onerror = () => no(offline()); x.send(file);
-  });
+  }).finally(() => { S.sends--; });
 }
 
 /* ---- dates and numbers ---- */
@@ -93,15 +94,15 @@ export const wa = (phone, text) => { let p = String(phone || "").replace(/[^\d+]
 export const site = () => (S.boot && S.boot.url) || location.origin;
 
 /* ---- messages and dialogs ---- */
-let tt; export const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 4000); };
+let tt; export const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("on"); if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } /* above an open dialog */ clearTimeout(tt); tt = setTimeout(() => { t.classList.remove("on"); if (t.hidePopover && t.matches(":popover-open")) t.hidePopover(); }, 4500); };
 let lastFocus = null;
 export function dlg(title, html, { wide = false, tools = "" } = {}) {
   const d = $("dlg"); if (!d.open) lastFocus = document.activeElement;
   d.className = wide ? "wide" : ""; d.innerHTML = `<div class="hd"><h2 id="dt">${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
-  S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); d.scrollTop = 0;
+  S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0;
 }
 export const closed = { fn: null };
-export function shut() { const d = $("dlg"); if (d.open) d.close(); d.innerHTML = ""; S.dirty = false; if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }
+export function shut() { const d = $("dlg"), was = d.open; if (was) d.close(); d.innerHTML = ""; S.dirty = false; if (was) hooks.closed(); if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }
 export const form = (name, html, ok, more = "") => `<form data-f="${name}" novalidate>${html}<p class="err" role="alert" hidden></p><div class="acts"><button class="btn p">${ok}</button>${more}</div></form>`;
 /* yes/no question; with `reason` it also asks for a sentence and returns it */
 export function ask(text, ok, { reason = "", danger = false } = {}) {
@@ -115,5 +116,5 @@ export async function copy(t) { try { await navigator.clipboard.writeText(t); to
 
 /* ---- registry: pages add their buttons, forms and live fields here ---- */
 export const A = {}, F = {}, I = {}, P = {};
-export const go = (h) => { if (location.hash === h) dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = h; };
+export const go = (h) => hooks.go(h);
 export const refresh = { page() {}, boot() {} };

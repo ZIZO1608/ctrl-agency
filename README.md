@@ -12,9 +12,9 @@ npm test
 
 ## Put it on Coolify
 
-1. New resource, from this repository, branch `main`, build pack **Dockerfile**, port **3000**.
-2. Add your domain (with https). Notifications and voice need https.
-3. Storage: add a **volume** mounted at `/data`. Everything lives there: database, files, backups. Without it, every update starts empty.
+1. In your project choose **+ New**, then **Public repository** (or your GitHub App once the repository is private). Paste the repository address, **Check Repository**, branch `main`, Build pack **Dockerfile**. Set **Ports Exposes** to `3000`.
+2. Add your domain, starting with `https://`. Notifications and voice need https.
+3. **Persistent Storage**, **Add**, **Volume Mount**, Destination Path `/data`, before the first deploy. Everything lives there: database, files, backups. Without it, every update starts empty.
 4. Environment variables:
 
 | Name | Needed | What it is |
@@ -26,7 +26,14 @@ npm test
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | for email | Sending email to leads |
 | `MAX_UPLOAD_MB` | no | Largest file, 300 by default |
 
-5. Deploy, open the address, enter the setup code, make your account. Then Settings: prices, team.
+5. Large videos: Coolify's proxy (Traefik) cuts any upload that takes longer than 60 seconds. In Coolify open Servers, your server, Proxy, Configuration and add these under `command:`, then restart the proxy. Check the two names match the `--entrypoints.` lines already there.
+
+```
+- '--entrypoints.http.transport.respondingTimeouts.readTimeout=30m'
+- '--entrypoints.https.transport.respondingTimeouts.readTimeout=30m'
+```
+
+6. Deploy, open the address, enter the setup code, make your account. Then Settings: prices, team.
 
 Run only one copy of the container: SQLite has one writer.
 
@@ -34,5 +41,6 @@ Run only one copy of the container: SQLite has one writer.
 
 - Prices, clients, phone numbers and passwords live in `/data`, never in this repository.
 - A copy of the database is saved every day in `/data/backups` (the last 14). Download them from Settings, Developer. Uploaded files in `/data/files` are not inside those copies, so back up the volume too.
-- To restore: stop the container, delete `ctrl.db-wal` and `ctrl.db-shm`, put a backup in place of `/data/ctrl.db`, start again.
+- To restore: stop the container, delete `ctrl.db-wal` and `ctrl.db-shm`, put a backup in place of `/data/ctrl.db`, run `chown 1000:1000 ctrl.db` (the app does not run as root), start again.
+- If you use a folder on the server instead of a volume for `/data`, it must belong to user 1000: `chown -R 1000:1000 <folder>`.
 - Database changes go at the end of `MIGRATIONS` in `server/db.mjs`. Never edit one that is already live.

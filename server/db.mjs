@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { iso, token } from "./util.mjs";
 
-const MIGRATIONS = [`
+export const MIGRATIONS = [`
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 CREATE TABLE counters (name TEXT PRIMARY KEY, last INTEGER NOT NULL) STRICT;
 CREATE TABLE users (
@@ -111,6 +111,20 @@ CREATE TABLE leads (
   status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted','replied','meeting','proposal','won','lost','skipped')), via TEXT, contacted_at TEXT, follow_on TEXT, client_id INTEGER REFERENCES clients(id), created_at TEXT NOT NULL) STRICT;
 CREATE INDEX leads_status ON leads(status);
 CREATE TABLE lead_searches (id INTEGER PRIMARY KEY, what TEXT NOT NULL, place TEXT NOT NULL, found INTEGER NOT NULL, added INTEGER NOT NULL, date TEXT NOT NULL) STRICT;
+`,
+`ALTER TABLE push_subs ADD COLUMN session TEXT;
+ALTER TABLE tasks ADD COLUMN first_done TEXT;          -- pay, points and monthly counts use the first time it was finished
+UPDATE tasks SET first_done=COALESCE(done_at, (SELECT date(MIN(a.at),'+3 hours') FROM activity a WHERE a.entity='task' AND a.entity_id=tasks.id AND ((a.action='move' AND a.detail LIKE '%> 4') OR a.action='approve')));
+ALTER TABLE invoice_lines ADD COLUMN charge_id INTEGER REFERENCES charges(id);
+CREATE INDEX il_charge ON invoice_lines(charge_id);
+UPDATE invoice_lines SET charge_id=m.cid FROM (SELECT l.id lid, c.id cid FROM
+  (SELECT id, invoice_id, descr, price, ROW_NUMBER() OVER (PARTITION BY invoice_id, descr, price ORDER BY pos) n FROM invoice_lines WHERE qty=1) l JOIN
+  (SELECT id, invoice_id, descr, usd, ROW_NUMBER() OVER (PARTITION BY invoice_id, descr, usd ORDER BY id) n FROM charges WHERE invoice_id IS NOT NULL) c
+  ON c.invoice_id=l.invoice_id AND c.descr=l.descr AND c.usd=l.price AND c.n=l.n) m WHERE m.lid=invoice_lines.id;
+CREATE TABLE pay_rates (user_id INTEGER NOT NULL REFERENCES users(id), month TEXT NOT NULL, salary INTEGER NOT NULL, rate_post INTEGER NOT NULL, rate_reel INTEGER NOT NULL, rate_shoot INTEGER NOT NULL, PRIMARY KEY (user_id, month)) STRICT;   -- valid from that month on
+INSERT INTO pay_rates SELECT id, substr(created_at,1,7), salary, rate_post, rate_reel, rate_shoot FROM users;
+INSERT OR REPLACE INTO pay_rates SELECT id, strftime('%Y-%m', COALESCE((SELECT MAX(a.at) FROM activity a WHERE a.entity='user' AND a.action='edit' AND a.entity_id=users.id), created_at), 'start of month', '+1 month'), 0, rate_post, rate_reel, rate_shoot FROM users WHERE active=0;
+CREATE TABLE requests (key TEXT PRIMARY KEY, sent TEXT NOT NULL, answer TEXT NOT NULL, at TEXT NOT NULL) STRICT;       -- the same form sent twice is saved once
 `];
 
 export const DEFAULTS = {

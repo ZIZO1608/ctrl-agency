@@ -8,11 +8,11 @@ export function makeNotify(db, broadcast, { send } = {}){
   const site = String(process.env.PUBLIC_URL || "");
   webpush.setVapidDetails(site.startsWith("https://") ? site : "https://example.com", keys.publicKey, keys.privateKey);
   const post = send || webpush.sendNotification;
-  function subscribe(user, s){
+  function subscribe(user, s, session = null){
     let u; try { u = new URL(String(s && s.endpoint)); } catch { throw bad("اشتراك غير صالح", "Not a valid subscription"); }
     const k = (s && s.keys) || {};
     if (u.protocol !== "https:" || u.href.length > 1000 || !HOSTS.some((r) => r.test(u.hostname)) || !/^[\w-]{20,200}=*$/.test(k.p256dh || "") || !/^[\w-]{10,100}=*$/.test(k.auth || "")) throw bad("اشتراك غير صالح", "Not a valid subscription");
-    db.run("INSERT INTO push_subs(endpoint,user_id,p256dh,auth,created_at) VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth", u.href, user.id, k.p256dh, k.auth, iso());
+    db.run("INSERT INTO push_subs(endpoint,user_id,p256dh,auth,created_at,session) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,session=excluded.session", u.href, user.id, k.p256dh, k.auth, iso(), session);
   }
   function toDevices(id, title, body, url, tag){
     for (const s of db.all("SELECT * FROM push_subs WHERE user_id=?", id))

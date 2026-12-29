@@ -36,7 +36,7 @@ export function render(d, { s, lang, screen = false, pdfUrl = "", accept = false
     ${text(L("ملخص الشهر", "The month in short"), d.note.summary)}<section><h2>${L("ما سلّمناه", "What we delivered")}</h2>${d.items.length ? `<table><thead><tr><th>${L("العمل", "Work")}</th><th>${L("النوع", "Type")}</th><th class="n">${L("التاريخ", "Date")}</th></tr></thead><tbody>${d.items.map((i) => `<tr><td>${esc(i.title)}</td><td>${K[i.kind]}</td><td class="n"><bdi>${i.done_at}</bdi></td></tr>`).join("")}</tbody></table>` : `<p class="mute">${L("لا توجد أعمال مسلّمة بعد.", "Nothing delivered yet.")}</p>`}</section>
     ${d.next.length ? `<section><h2>${L("التصوير القادم", "Coming shoots")}</h2><p class="pre">${d.next.map((x) => `<bdi>${x.date}</bdi> ${esc(x.title)}`).join("\n")}</p></section>` : ""}`;
   }
-  const foot = [ar ? s.agency_ar : s.agency_en, s.address, s.phone && `<bdi>${esc(s.phone)}</bdi>`, s.email && `<bdi>${esc(s.email)}</bdi>`, s.instagram && `<bdi>${esc(s.instagram)}</bdi>`].filter(Boolean).map((x) => String(x).startsWith("<bdi>") ? x : esc(x)).join(" · ");
+  const foot = [esc(ar ? s.agency_ar : s.agency_en), esc(s.address), s.phone && `<bdi>${esc(s.phone)}</bdi>`, s.email && `<bdi>${esc(s.email)}</bdi>`, s.instagram && `<bdi>${esc(s.instagram)}</bdi>`].filter(Boolean).join(" · ");
   return `<!DOCTYPE html><html lang="${ar ? "ar" : "en"}" dir="${ar ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${T} · CTRL</title><style>${screen ? `@import url("/fonts.css");` : fontCss()}
 *{box-sizing:border-box}@page{size:A4;margin:0}body{margin:0;font:400 11pt/1.6 Plex,Tahoma,Arial,sans-serif;color:#1a1c16;background:#fff}
 .sheet{padding:18mm 18mm 24mm;max-width:210mm;margin:auto;position:relative}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:1.5pt solid #6A7946;padding-bottom:6mm;margin-bottom:8mm}
@@ -51,13 +51,17 @@ table{width:100%;border-collapse:collapse}th{font-weight:500;color:#62665a;font-
 }
 
 /* one Chromium, started when needed and closed after a quiet minute; two PDFs at a time */
-let browser = null, idle = null, busy = 0; const waiting = [];
-async function open(){
-  if (browser && browser.isConnected()) return browser;
+let launching = null, idle = null, busy = 0; const waiting = [];
+// the start itself is remembered, so two requests at the same moment share one browser
+function open(){
+  if (launching) return launching; const p = launching = start(), gone = () => { if (launching === p) launching = null; };
+  p.then((b) => b.on("disconnected", gone), gone); return p;
+}
+async function start(){
   const { chromium } = await import("playwright-core");
   const executablePath = [process.env.CHROME_PATH, "/usr/bin/chromium", "/opt/pw-browsers/chromium"].find((x) => x && fs.existsSync(x));
   if (!executablePath) throw fail(503, "إنشاء PDF غير متاح على السيرفر|PDFs are not available on this server");
-  return browser = await chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+  return chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 }
 export async function pdf(html){
   if (busy >= 2) { if (waiting.length > 20) throw fail(503, "السيرفر مشغول، جرّب بعد لحظات|The server is busy, try again in a moment"); await new Promise((r) => waiting.push(r)); }
@@ -70,7 +74,7 @@ export async function pdf(html){
   } finally {
     if (ctx) await ctx.close().catch(() => {});
     busy--; const n = waiting.shift(); if (n) n();
-    if (!busy) { idle = setTimeout(() => { const b = browser; browser = null; if (b) b.close().catch(() => {}); }, 60000); idle.unref(); }
+    if (!busy) { idle = setTimeout(() => { closePdf(); }, 60000); idle.unref(); }
   }
 }
-export const closePdf = async () => { clearTimeout(idle); if (browser) await browser.close().catch(() => {}); browser = null; };
+export async function closePdf(){ clearTimeout(idle); const p = launching; launching = null; if (p) await p.then((b) => b.close()).catch(() => {}); }

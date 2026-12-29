@@ -7,22 +7,19 @@ import dns from "node:dns/promises";
 import net from "node:net";
 import nodemailer from "nodemailer";
 import { fail, bad, iso, local, addDays, V } from "./util.mjs";
+import { isEmail, pageInWorker } from "./page.mjs";
 
 const UA = "Mozilla/5.0 (compatible; CTRL-LeadFinder/1.0)";
-const normEmail = (e) => String(e || "").trim().toLowerCase();
-const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(e) && e.length < 200;
 const ARAB = new Set(["AE", "SA", "QA", "KW", "BH", "OM", "JO", "LB", "SY", "IQ", "EG", "MA", "DZ", "TN", "LY", "PS", "YE", "SD"]);
-const JUNK_EMAIL = /(example\.|domain\.com|email\.com|yourdomain|sentry|wixpress|wix\.com|godaddy|cloudflare|\.png$|\.jpe?g$|\.gif$|\.webp$|\.svg$|@2x|^noreply|^no-reply|^donotreply|u00[0-9a-f]{2})/i;
 
 /* ---------- fetching a website safely ---------- */
 function privateIp(ip){
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224 || (a === 192 && b === 0) || (a === 198 && (b === 18 || b === 19));
   }
-  const v = ip.toLowerCase();
-  if (v.startsWith("::ffff:")) return privateIp(v.slice(7));
-  return v === "::1" || v === "::" || v.startsWith("fc") || v.startsWith("fd") || v.startsWith("fe8") || v.startsWith("fe9") || v.startsWith("fea") || v.startsWith("feb");
+  // only ordinary public IPv6 (2000::/3); everything else, such as addresses that hide a private IPv4 one, is refused
+  const h = parseInt(ip.split(":")[0] || "0", 16); return !(h >= 0x2000 && h <= 0x3fff) || h === 0x2002;
 }
 async function assertPublic(u){
   if (!/^https?:$/.test(u.protocol)) throw new Error("not a web address");
@@ -52,33 +49,6 @@ async function safeFetch(url, { maxBytes = 1_500_000, timeout = 12000 } = {}){
   throw new Error("too many redirects");
 }
 
-/* ---------- reading a page ---------- */
-const decodeEntities = (s) => s.replace(/&#(\d+);/g, (m, d) => String.fromCharCode(+d)).replace(/&#x([0-9a-f]+);/gi, (m, x) => String.fromCharCode(parseInt(x, 16))).replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ");
-function cfDecode(hex){
-  try { const k = parseInt(hex.slice(0, 2), 16); let out = ""; for (let i = 2; i < hex.length; i += 2) out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ k); return out; } catch { return ""; }
-}
-function emailsIn(html){
-  const found = new Set();
-  const text = decodeEntities(html).replace(/\s*(\[at\]|\(at\)|\{at\})\s*/gi, "@").replace(/\s*(\[dot\]|\(dot\))\s*/gi, ".");
-  for (const m of text.matchAll(/mailto:([^"'?\s>]+)/gi)) found.add(decodeURIComponent(m[1]));
-  for (const m of html.matchAll(/data-cfemail="([0-9a-f]+)"/gi)) found.add(cfDecode(m[1]));
-  for (const m of text.matchAll(/[a-z0-9._%+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,24}/gi)) found.add(m[0]);
-  return [...found].map((e) => normEmail(e).replace(/^[.]+|[.]+$/g, "")).filter((e) => isEmail(e) && !JUNK_EMAIL.test(e));
-}
-function readPage(html, url){
-  const pick = (re) => { const m = html.match(re); return m ? decodeEntities(m[1]).trim().slice(0, 300) : ""; };
-  const lang = pick(/<html[^>]*\blang=["']?([a-z-]+)/i).toLowerCase();
-  const years = [...html.matchAll(/(?:©|&copy;|copyright)\s*(?:[^<\d]{0,20})?((?:19|20)\d{2})(?:\s*[-–]\s*((?:19|20)\d{2}))?/gi)].map((m) => Number(m[2] || m[1]));
-  const socials = [...new Set([...html.matchAll(/https?:\/\/(?:www\.)?(instagram|facebook|tiktok|linkedin|youtube|x|twitter|wa\.me|api\.whatsapp)\.(?:com|me)[^"'\s<]*/gi)].map((m) => m[1].toLowerCase().replace("api.whatsapp", "whatsapp").replace("wa.me", "whatsapp")))];
-  const text = decodeEntities(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<noscript[\s\S]*?<\/noscript>/gi, " ").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
-  const links = [...html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ href: m[1], label: m[2].replace(/<[^>]+>/g, " ").trim() }));
-  return {
-    title: pick(/<title[^>]*>([^<]{1,200})/i), description: pick(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']{1,300})/i),
-    lang, https: url.startsWith("https:"), mobile: /<meta[^>]+name=["']viewport/i.test(html),
-    generator: pick(/<meta[^>]+name=["']generator["'][^>]+content=["']([^"']{1,80})/i) || (/wp-content\//.test(html) ? "WordPress" : /static\.wixstatic|wix\.com/.test(html) ? "Wix" : /squarespace/i.test(html) ? "Squarespace" : /cdn\.shopify/.test(html) ? "Shopify" : ""),
-    year: years.length ? Math.max(...years) : null, socials, text: text.slice(0, 1500), links
-  };
-}
 const CONTACT_LINK = /contact|kontakt|contacto|contatti|impressum|about|over-ons|nous|تواصل|اتصل|من-نحن|about-us|կապ/i;
 
 /* ---------- OpenStreetMap: free, no key ----------
@@ -208,6 +178,8 @@ function normPhone(p, country){
   if (raw.startsWith("0")) return `+${code} ${raw.slice(1).trim()}`;
   return raw;
 }
+const WORDS = "tel|telephone|phone|mobile|mob|email|e-?mail|mail|website|web|whatsapp|هاتف|الهاتف|موبايل|جوال|رقم|ايميل|إيميل|البريد|موقع|الموقع|واتساب|واتس";
+const LABEL = new RegExp(`(?<![\\p{L}\\p{N}])(?:${WORDS})\\s*:|(?<=^\\s*|[·|•,;:\\-–،\\u0001]\\s*)(?:${WORDS})\\s*\\.?\\s*(?=\\u0001|$)`, "giu");
 function parseList(text){
   const out = []; let cur = null;
   const start = () => { cur = { name: "", address: "", website: "", social: "", phone: "", tagEmails: [], mapsUrl: "" }; out.push(cur); };
@@ -216,14 +188,17 @@ function parseList(text){
     let line = raw.trim();
     if (!line) { cur = null; continue; }
     const found = { urls: [], emails: [], phones: [] };
-    line = line.replace(/https?:\/\/\S+/gi, (u) => { found.urls.push(u.replace(/[),.]+$/, "")); return " "; });
-    line = line.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}/gi, (e) => { found.emails.push(e.toLowerCase()); return " "; });
-    line = line.replace(/\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|ae|lb|sy|am|sa|qa|kw|co|io|me|info|biz|de|fr|uk|eu|shop|store|online|site)(?:\/\S*)?/gi, (u) => { found.urls.push("https://" + u); return " "; });
-    line = line.replace(/(?:\+|00)?\d[\d\s().-]{6,}\d/g, (p) => { if (p.replace(/\D/g, "").length >= 7) { found.phones.push(p.trim()); return " "; } return p; });
-    const text = line.replace(/[·|•,;:\-–]+/g, " ").replace(/\s+/g, " ").trim();
+    line = line.replace(/https?:\/\/\S+/gi, (u) => { found.urls.push(u.replace(/[),.]+$/, "")); return "\u0001"; });
+    line = line.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}/gi, (e) => { found.emails.push(e.toLowerCase()); return "\u0001"; });
+    line = line.replace(/\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|ae|lb|sy|am|sa|qa|kw|co|io|me|info|biz|de|fr|uk|eu|shop|store|online|site)(?:\/\S*)?/gi, (u) => { found.urls.push("https://" + u); return "\u0001"; });
+    line = line.replace(/(?:\+|00)?\d[\d\s().-]{6,}\d/g, (p) => { if (p.replace(/\D/g, "").length >= 7) { found.phones.push(p.trim()); return "\u0001"; } return p; });
+    // "Tel", "Email" and the like go only where they are labels: before a colon, or alone between separators and the contact. "Mobile World" keeps its name
+    const text = line.replace(LABEL, " ").replace(/\u0001/g, " ").replace(/[·|•,;:\-–،]+/g, " ").replace(/\s+/g, " ").trim();
     const contact = found.urls.length || found.emails.length || found.phones.length;
     // a text line starts a new business, unless the current one has no contact yet (then it's its address)
-    if (!cur || (text && !contact && hasContact())) start();
+    // and in a list with one business per line, each line with a name and a contact is its own business
+    if (!cur || (text && hasContact() && (!contact || cur.oneLine))) start();
+    if (text && contact && !cur.name) cur.oneLine = true;
     if (text) { if (!cur.name) cur.name = text.slice(0, 120); else if (!contact) cur.address = (cur.address ? cur.address + ", " : "") + text.slice(0, 160); }
     for (const u of found.urls) {
       if (/google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps/i.test(u)) {
@@ -291,10 +266,11 @@ export function makeLeads(db, { env = process.env, broadcast = () => {} } = {}){
       for (;;) {
         const l = db.one("SELECT * FROM leads WHERE status='new' AND website<>'' AND site='' ORDER BY id LIMIT 1"); if (!l) break;
         let site = null, emails = [];
+        db.update("leads", l.id, { site: JSON.stringify({ error: "not read" }) });   // a page that breaks something is never tried again by itself
         try {
-          const p = await safeFetch(l.website); site = readPage(p.html, p.url); emails = emailsIn(p.html);
+          const p = await safeFetch(l.website), got = await pageInWorker(p.html, p.url); site = got.page; emails = got.emails;
           const host = new URL(p.url).hostname, more = site.links.filter((x) => CONTACT_LINK.test(x.href + " " + x.label)).map((x) => { try { return new URL(x.href, p.url); } catch { return null; } }).filter((u) => u && u.hostname === host).slice(0, 2);
-          if (!emails.length) for (const u of more) { try { emails.push(...emailsIn((await safeFetch(u.href)).html)); } catch {} if (emails.length) break; }
+          if (!emails.length) for (const u of more) { try { emails.push(...(await pageInWorker((await safeFetch(u.href)).html, u.href)).emails); } catch {} if (emails.length) break; }
           delete site.links;
         } catch (e) { site = { error: String(e.message).slice(0, 200) }; }
         db.update("leads", l.id, { site: JSON.stringify(site), email: l.email || emails[0] || "", ...(site.error || l.offer ? {} : rough(l, site)) });
@@ -335,4 +311,4 @@ export function makeLeads(db, { env = process.env, broadcast = () => {} } = {}){
     }
   };
 }
-export const _test = { emailsIn, readPage, osmFilters, assertPublic };
+export const _test = { osmFilters, assertPublic, parseList };

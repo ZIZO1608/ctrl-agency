@@ -1,7 +1,8 @@
 /* Team chat: announcements, channels, private messages, files and voice notes. */
 import { S, $, L, esc, boss, get, post, put, del, upload, icon, ib, btn, fld, check, dlg, shut, form, ask, toast, A, F, I, P, go, refresh, today, day, stamp, user, people, pair } from "/lib.js";
 import { record, fromMessage } from "/pages/work.js";
-const H = { id: 0, reply: null, draft: {}, rec: null, d: null, older: [], olderMore: null };
+let kept = {}; try { kept = JSON.parse(sessionStorage.getItem("drafts")) || {}; } catch {}
+const H = { id: 0, reply: null, draft: kept, rec: null, d: null, older: [], olderMore: null };
 const EMO = ["👍", "❤️", "😂", "👏", "✅", "👀"];
 const nm = (ch) => (ch.kind === "direct" ? user(ch.members.find((x) => x !== S.boot.user.id)) : ch.name);
 const nice = (t) => esc(t).replace(/https?:\/\/[^\s<]+/g, (u) => `<a class="lk2" href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
@@ -23,24 +24,35 @@ const side = (l) => { const row = (c) => `<a class="r" href="#/chat/${c.id}" ${c
 const comp = (d) => !d.can_post ? `<p class="mute">${L("النشر هنا للإدارة. يمكنك التفاعل مع الإعلان.", "Only management posts here. You can react to a post.")}</p>` : `<div id="repl"></div><form data-f="say"><label class="ic" style="cursor:pointer" title="${L("إرفاق ملف", "Attach a file")}">${icon("paperclip")}<input type="file" data-i="cup" aria-label="${L("إرفاق ملف", "Attach a file")}" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime,video/webm,application/pdf" style="position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0"></label>${ib("vn", "", "mic", L("رسالة صوتية", "Voice message"))}<textarea name="body" id="say" rows="1" maxlength="4000" data-enter="1" data-i="say" dir="auto" aria-label="${L("اكتب رسالة", "Write a message")}" placeholder="${L("اكتب رسالة", "Write a message")}" required>${esc(H.draft[d.id] || "")}</textarea><button class="btn p" aria-label="${L("إرسال", "Send")}">${icon("send", "flip")}</button></form>`;
 P.chat = {
   cls: "chat", topics: ["chat", "reads"], title: () => L("المحادثات", "Chat"),
-  async load(i) { const id = Number(i) || 0; if (id !== H.id) { H.older = []; H.olderMore = null; H.reply = null; } H.id = id; const l = await get("/chat"); if (!id && matchMedia("(min-width:821px)").matches && l.length) { H.id = (l.find((c) => c.unread) || l[1] || l[0]).id; } const d = H.id ? await get(`/chat/${H.id}`) : null; H.d = d; return { l, d, id: H.id }; },
+  async load(i) { const id = Number(i) || 0; if (id !== H.id) { H.older = []; H.olderMore = null; H.reply = null; } H.id = id; const l = await get("/chat"); if (!id && matchMedia("(min-width:821px)").matches && l.length) { H.id = (l.find((c) => c.unread) || l[1] || l[0]).id; } if (H.rec && H.rec.id !== H.id) drop(); const d = H.id ? await get(`/chat/${H.id}`) : null; H.d = d; return { l, d, id: H.id }; },
   view: ({ l, d }) => `<div class="chl">${side(l)}</div><div class="chr">${d ? `<div class="chh">${head(d)}</div><div class="pin" ${d.pinned.length ? "" : "hidden"}>${pins(d)}</div><div class="msgs" tabindex="0" aria-label="${L("الرسائل", "Messages")}">${msgs(d)}</div><div class="comp">${comp(d)}</div>` : ""}</div>`,
+  leave() { drop(); H.id = 0; },
   /* on updates only the messages change, so what you are typing stays */
   patch({ l, d }) { const v = $("view"), b = v.querySelector(".msgs"); if (!d || !b || Number(b.dataset.id) !== d.id) return false; const end = b.scrollHeight - b.scrollTop - b.clientHeight < 80, y = b.scrollTop; v.querySelector(".chl").innerHTML = side(l); v.querySelector(".chh").innerHTML = head(d); const p = v.querySelector(".pin"); p.hidden = !d.pinned.length; p.innerHTML = pins(d);
     const h = msgs(d); if (h !== H.html) { b.innerHTML = H.html = h; b.scrollTop = end ? b.scrollHeight : y; } read(d); return true; },
-  after({ d }) { const v = $("view"); v.classList.toggle("on", /^#\/chat\/\d/.test(location.hash)); const b = v.querySelector(".msgs"); if (!b) return; b.dataset.id = d.id; H.html = msgs(d); b.scrollTop = b.scrollHeight; b.querySelectorAll("img").forEach((x) => x.addEventListener("load", () => { if (b.scrollHeight - b.scrollTop - b.clientHeight < 700) b.scrollTop = b.scrollHeight; })); repl(); read(d); }
+  after({ d }) { const v = $("view"); v.classList.toggle("on", /^#\/chat\/\d/.test(location.hash)); const b = v.querySelector(".msgs"); if (!b) return; b.dataset.id = d.id; H.html = msgs(d); b.scrollTop = b.scrollHeight; b.querySelectorAll("img").forEach((x) => x.addEventListener("load", () => { if (b.scrollHeight - b.scrollTop - b.clientHeight < 700) b.scrollTop = b.scrollHeight; })); repl(); read(d); if (H.rec && H.rec.id === d.id) micOn(); }
 };
 let readUp = {};
 function read(d) { const last = d.rows.length ? d.rows[d.rows.length - 1].id : 0, mine = (d.reads.find((r) => r.user_id === S.boot.user.id) || {}).last_id || 0; if (document.hidden || !last || last <= mine || readUp[d.id] >= last || (matchMedia("(max-width:820px)").matches && !/^#\/chat\/\d/.test(location.hash))) return; readUp[d.id] = last; post(`/chat/${d.id}/read`, { last }).then((r) => { S.boot.chat = r.unread; }).catch(() => { readUp[d.id] = 0; }); }
 function repl() { const e = $("repl"); if (e) e.innerHTML = H.reply ? `<div class="repl">${icon("reply", "sm")}<span>${esc(user(H.reply.user_id))}: ${short(H.reply)}</span>${ib("noreply", "", "x", L("إلغاء الرد", "Cancel reply"))}</div>` : ""; }
-I.say = (el) => { H.draft[H.id] = el.value; el.style.height = "auto"; el.style.height = Math.min(140, el.scrollHeight + 2) + "px"; };
+const keep = (i, t) => { H.draft[i] = t; if (!t) delete H.draft[i]; try { sessionStorage.setItem("drafts", JSON.stringify(H.draft)); } catch {} };
+I.say = (el) => { keep(H.id, el.value); el.style.height = "auto"; el.style.height = Math.min(140, el.scrollHeight + 2) + "px"; };
 const bottom = () => { const b = document.querySelector(".msgs"); if (b) b.scrollTop = b.scrollHeight; };
-F.say = async (b, f) => { const i = H.id; await post(`/chat/${i}`, { body: b.body, reply_id: H.reply ? H.reply.id : null }); H.draft[i] = ""; H.reply = null; const t = f.elements.body; t.value = ""; t.style.height = "auto"; repl(); await refresh.page(); bottom(); t.focus(); };
+F.say = async (b, f) => { const i = H.id, m = { body: b.body, reply_id: H.reply ? H.reply.id : null }, k = JSON.stringify([i, m]);
+  // the same message sent again after a lost answer is saved once; a different message is a new one
+  if (!H.sent || H.sent.k !== k) H.sent = { k, id: b._req + Date.now() }; await post(`/chat/${i}`, { _req: H.sent.id, ...m }); H.sent = null; keep(i, ""); H.reply = null; if (H.id !== i) return; const t = f.elements.body; t.value = ""; t.style.height = "auto"; repl(); await refresh.page(); bottom(); t.focus(); };
 I.cup = async (el) => { const f = el.files[0]; if (!f) return; const t = $("say"); t.placeholder = "0%"; try { await upload(`/chat/${H.id}/files`, f, (p) => { t.placeholder = `${Math.round(p * 100)}%`; }); await refresh.page(); bottom(); } catch (e) { toast(e.message); } t.placeholder = L("اكتب رسالة", "Write a message"); el.value = ""; };
-A.vn = async (_, el) => {
-  if (H.rec) { const r = H.rec, i = H.id; H.rec = null; el.innerHTML = icon("mic"); $("say").placeholder = L("نرسل التسجيل...", "Sending..."); const b = await r.stop(); await upload(`/chat/${i}/files`, b, null, "voice", b.type); $("say").placeholder = L("اكتب رسالة", "Write a message"); await refresh.page(); bottom(); return; }
-  H.rec = await record(); el.innerHTML = icon("square"); $("say").placeholder = L("نسجّل... اضغط المربع للإرسال", "Recording... press the square to send");
+const micOff = (t = L("اكتب رسالة", "Write a message")) => { const b = document.querySelector("[data-a=vn]"); if (b) { b.innerHTML = icon("mic"); $("say").placeholder = t; } };
+const micOn = () => { const b = document.querySelector("[data-a=vn]"); if (b) { b.innerHTML = icon("square"); $("say").placeholder = L("نسجّل... اضغط المربع للإرسال", "Recording... press the square to send"); } };
+/* a recording belongs to the chat it was started in: leaving that chat stops it and nothing is sent */
+function drop() { if (!H.rec) return; H.rec.r.stop(); H.rec = null; S.rec = false; micOff(); toast(L("توقف التسجيل ولم يُرسل", "Recording stopped, nothing was sent")); }
+A.vn = async () => {
+  if (!H.rec) { const i = H.id, r = await record(); if (H.id !== i || V_chat() !== i) { r.stop(); return; } H.rec = { id: i, r }; S.rec = true; micOn(); return; }
+  const { r, id } = H.rec; H.rec = null; S.rec = false; micOff(L("نرسل التسجيل...", "Sending...")); const b = await r.stop();
+  for (;;) { try { await upload(`/chat/${id}/files`, b, null, "voice", b.type); break; } catch (e) { if (!(await ask(`${esc(e.message)}`, L("إعادة الإرسال", "Send again")))) break; } }
+  micOff(); await refresh.page(); bottom();
 };
+const V_chat = () => { const b = document.querySelector(".msgs"); return b ? Number(b.dataset.id) : 0; };   // the chat on the screen now
 A.older = async () => { const f = H.older[0] || H.d.rows[0]; const o = await get(`/chat/${H.id}?before=${f.id}`); H.older = [...o.rows, ...H.older]; H.olderMore = o.more; const b = document.querySelector(".msgs"), y = b.scrollHeight; b.innerHTML = H.html = msgs(H.d); b.scrollTop = b.scrollHeight - y; };
 const find = (v) => [...H.older, ...H.d.rows].find((m) => m.id === Number(v));
 A.msg = (v) => { const m = find(v), mine = m.user_id === S.boot.user.id, k = H.d.kind, r = (a, i, t) => `<li><button type="button" class="r" data-a="${a}" data-v="${v}">${icon(i)}<div><b>${t}</b></div></button></li>`; dlg(L("الرسالة", "Message"), `<div class="emo">${EMO.map((e) => `<button type="button" data-a="react" data-v="${v}:${e}" aria-label="${e}">${e}</button>`).join("")}</div>${m.body ? `<p class="txt">${esc(m.body.slice(0, 400))}</p>` : ""}<ul class="list" style="margin-top:14px">${H.d.can_post ? r("reply", "reply", L("رد", "Reply")) : ""}${m.body ? r("mcopy", "copy", L("نسخ", "Copy")) + r("mtask", "square-check-big", L("تحويل إلى مهمة", "Make it a task")) : ""}${boss() ? r("mpin", "pin", m.pinned ? L("إزالة التثبيت", "Unpin") : L("تثبيت", "Pin")) : ""}${mine || (boss() && k !== "direct") ? r("mdel", "trash-2", L("حذف", "Delete")) : ""}</ul>`); };

@@ -1,12 +1,12 @@
 /* Leaderboard, employee of the month and shoutouts. Points are always counted from approved work, never stored, so they can't drift or be typed in. */
-import { V, bad, iso, local, addDays, addMonths, monthDays, weekday } from "./util.mjs";
+import { V, bad, iso, local, addDays, addMonths, monthDays, weekday, SENT } from "./util.mjs";
 export const POINTS = { early: 15, ontime: 10, late: 3, shoot: 10, shout: 5, shoutsAWeek: 3 };
 const ICONS = ["👏", "🔥", "🎯", "💡", "🤝", "🏆"];
 
 export function cheerRoutes({ on, db, notes, broadcast, T, h }){
   const { all, one, run, insert, tx, log } = db, { id, row, person, boss, no } = h;
   // the day it was first sent for review counts, not how long the client took to answer
-  const work = all.bind(null, `SELECT t.id, t.assignee_id u, t.due, t.done_at, t.revisions, (SELECT a.at FROM activity a WHERE a.entity='task' AND a.entity_id=t.id AND a.action='move' AND a.detail LIKE '%> 2' ORDER BY a.id LIMIT 1) sent FROM tasks t WHERE t.deleted=0 AND t.stage=4 AND t.done_at BETWEEN ? AND ?`);
+  const work = all.bind(null, `SELECT t.id, t.assignee_id u, t.due, t.first_done done_at, t.revisions, ${SENT} sent FROM tasks t WHERE t.deleted=0 AND t.stage=4 AND t.first_done BETWEEN ? AND ?`);
   function tally(from, to){
     const m = new Map(), of = (u) => { if (!m.has(u)) m.set(u, { early: 0, ontime: 0, late: 0, shoots: 0, shouts: 0, revisions: 0, points: 0 }); return m.get(u); };
     for (const t of work(from, to)) { const d = t.sent ? local(new Date(t.sent)).date : t.done_at, r = of(t.u); r[d < t.due ? "early" : d === t.due ? "ontime" : "late"]++; r.revisions += t.revisions; }

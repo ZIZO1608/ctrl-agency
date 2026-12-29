@@ -5,7 +5,9 @@ const W = { person: "", client: "", stage: 1, view: "week", ideas: null };
 const who = (l) => l.map((i) => esc(user(i))).join(L("، ", ", "));
 const trow = (t, person) => `<li><a class="r" href="#/task/${t.id}"><div><b>${esc(t.title)}</b><small>${[t.client && esc(t.client), person && esc(user(t.assignee_id))].filter(Boolean).join(" · ") || KIND()[t.kind]}</small></div><span class="end ${t.due < today() ? "late" : ""}">${day(t.due)}</span></a></li>`;
 const srow = (s, soon) => `<li><a class="r" href="#/shoot/${s.id}"><span class="tm" ${soon ? 'style="width:74px"' : ""}>${soon ? day(s.date) : s.start}</span><div><b>${esc(s.client)}${L("، ", ", ")}${esc(s.title)}</b><small>${[soon && `<bdi>${s.start}</bdi>`, s.leave_at && `${L("الانطلاق", "Leave at")} <bdi>${s.leave_at}</bdi>`, esc(s.place), who(s.crew)].filter(Boolean).join(" · ")}</small></div></a></li>`;
-const clients = (all) => S.boot.clients.filter((c) => c.active || all).map((c) => [c.id, c.name]);
+// a stopped client or someone who left stays in the list of a record that already has them
+const clients = (own) => S.boot.clients.filter((c) => c.active || c.id === Number(own)).map((c) => [c.id, c.name]);
+const team = (own) => S.boot.users.filter((u) => u.active || u.id === Number(own)).map((u) => [u.id, u.name[S.lang]]);
 const plus = (a, v, t) => btn(a, v, `${icon("plus")}<span>${t}</span>`, "p", `aria-label="${t}"`);
 const newTask = () => plus("task-new", "", L("مهمة جديدة", "New task"));
 
@@ -14,7 +16,7 @@ P.today = {
   topics: ["tasks", "shoots", "money", "plan", "clients", "team"], title: () => L("اليوم", "Today") + ` <span class="mute" style="font-weight:400;font-size:14px">${fmt(today(), { weekday: "long", day: "numeric", month: "long" })}</span>`, tools: newTask, load: () => get("/today"),
   view(d) {
     const now = d.shoots.filter((s) => s.date === d.date), soon = d.shoots.filter((s) => s.date > d.date);
-    const flags = (x) => [x.late && L(`${x.late} مهام متأخرة`, `${x.late} late tasks`), x.owed && L(`عليه ${m$(x.owed)} متأخرة`, `Owes ${m$(x.owed)}, overdue`), x.missing && L(`${x.missing} بوست/ريل بلا موعد`, `${x.missing} posts/reels not planned`), x.extras && L(`${x.extras} إضافات بانتظار قرارك`, `${x.extras} extras to decide`)].filter(Boolean).join(" · ");
+    const flags = (x) => [x.late && L(`مهام متأخرة: ${x.late}`, `${x.late} late tasks`), x.owed && L(`عليه ${m$(x.owed)} متأخرة`, `Owes ${m$(x.owed)}, overdue`), x.missing && L(`بوستات وريلز بلا موعد: ${x.missing}`, `${x.missing} posts/reels not planned`), x.extras && L(`إضافات بانتظار قرارك: ${x.extras}`, `${x.extras} extras to decide`)].filter(Boolean).join(" · ");
     return d.ask.map((s) => `<div class="ask1" role="alert"><div><b>${L(`هل تم تصوير ${esc(s.client)}؟`, `Did the ${esc(s.client)} shoot happen?`)}</b><p>${day(s.date)} <bdi>${s.start}</bdi> - <bdi>${s.end}</bdi></p></div>${btn("shoot-done", s.id, L("نعم", "Yes"), "p")}${btn("shoot-move", s.id, L("تأجّل", "Postponed"))}</div>`).join("")
       + `<div class="cols"><div><section><h2>${L("تصوير اليوم", "Shoots today")}</h2>${list(now.map((s) => srow(s)), L("لا يوجد تصوير اليوم.", "No shoots today."))}</section>
       <section><h2>${L("مهامي", "My tasks")}</h2>${list(d.tasks.map((t) => trow(t)), L("لا توجد مهام عليك.", "Nothing on your list."))}</section>
@@ -47,8 +49,10 @@ I.tf = (el) => { W[el.dataset.k] = el.value; refresh.page(); };
 const openT = { id: 0, t: null };
 P.task = {
   over: "tasks", topics: ["tasks", "time"],
-  async open([i], end, quiet) {
-    const t = await get(`/tasks/${Number(i) || 0}`), tm = navigator.onLine ? await get(`/tasks/${t.id}/time`).catch(() => ({ hours: 0, rows: [] })) : { hours: 0, rows: [] }; openT.id = t.id; openT.t = t;
+  async open([i], quiet) {
+    // an answer that arrives after you closed or left it is dropped
+    const h = location.hash, on = () => (quiet ? $("dlg").open && S.pop === "task" && openT.id === Number(i) : location.hash === h);
+    const t = await get(`/tasks/${Number(i) || 0}`), tm = navigator.onLine ? await get(`/tasks/${t.id}/time`).catch(() => ({ hours: 0, rows: [] })) : { hours: 0, rows: [] }; if (!on()) return; openT.id = t.id; openT.t = t;
     const y = quiet ? $("dlg").scrollTop : 0, mine = t.assignee_id === S.boot.user.id, run = S.boot.timer && S.boot.timer.task_id === t.id, b = boss();
     const mv = (to, x, c = "") => btn("move", `${t.id}:${t.stage}:${to}`, x, c), acts = [];
     if (mine && t.stage < 2) acts.push(run ? btn("stop", "", `${icon("square", "sm")} ${L("إيقاف المؤقت", "Stop the timer")}`) : btn("start", t.id, `${icon("play", "sm")} ${t.stage ? L("تشغيل المؤقت", "Start the timer") : L("ابدأ العمل", "Start work")}`, t.stage ? "" : "p"));
@@ -59,7 +63,7 @@ P.task = {
     if (b && t.stage === 3) { const c = clientOf(t.client_id) || {}; acts.push(btn("client-send", t.id, L("إرسال الرابط للزبون", "Send the client the link"), "p"), mv(4, L("الزبون وافق", "The client approved")), mv(1, L("طلب تعديلاً", "They want a change"))); }
     if (b && t.stage === 4) acts.push(mv(1, L("إعادة فتحها", "Open it again")));
     const pic = (f) => /^image\//.test(f.mime) ? `<a href="/api/files/${f.id}" target="_blank" rel="noopener"><img src="/api/files/${f.id}" alt="${esc(f.name)}" loading="lazy"></a>` : `<a href="/api/files/${f.id}" target="_blank" rel="noopener"><span class="doc">${icon(f.mime === "application/pdf" ? "file-text" : "play")}<br>${esc(f.name)}</span></a>`;
-    const canFile = b || t.stage < 2;
+    const canFile = b || t.stage < 2, typing = $("dlg").open && S.pop === "task" && openT.shown === t.id && $("dlg").querySelector('form[data-f=comment] textarea'), typed = typing ? typing.value : "", had = typing && document.activeElement === typing; openT.shown = t.id;
     dlg(esc(t.title), `<section>${kv(L("المرحلة", "Stage"), STAGE()[t.stage])}${t.client ? kv(L("الزبون", "Client"), b ? `<a class="lk2" href="#/client/${t.client_id}">${esc(t.client)}</a>` : esc(t.client)) : ""}${kv(L("المسؤول", "Assigned to"), esc(user(t.assignee_id)))}${kv(L("النوع", "Type"), KIND()[t.kind] + (t.client_id && !t.in_package ? ` · ${L("خارج الباقة", "outside the package")}` : ""))}${kv(L("موعد التسليم", "Due"), `<span class="${t.stage < 4 && t.due < today() ? "late" : ""}">${day(t.due)}</span>`)}${t.revisions ? kv(L("مرات التعديل", "Times changed"), `<bdi>${t.revisions}</bdi>`) : ""}${tm.hours > 0.01 ? kv(L("وقت العمل", "Time worked"), hrs(tm.hours)) : ""}${t.ref_url ? kv(L("الريفرنس", "Reference"), link(t.ref_url)) : ""}${t.work_url ? kv(L("العمل", "The work"), link(t.work_url)) : ""}</section>
     ${acts.length ? `<div class="acts">${acts.join("")}</div>` : ""}
     ${b && t.stage < 4 && t.due < today() ? `<div class="ask1" style="margin:18px 0 0"><div><b>${L("هذه المهمة متأخرة", "This task is late")}</b></div>${btn("late-move", `${t.id}:1`, L("إلى الغد", "To tomorrow"))}${btn("late-move", `${t.id}:7`, L("بعد أسبوع", "In a week"))}${btn("task-del", t.id, L("لم تعد مطلوبة", "Not needed"))}</div>` : ""}
@@ -69,22 +73,23 @@ P.task = {
     ${t.folders.some((f) => f.refs.length) ? `<section><details><summary>${L("ريفرنسات الزبون", "The client's references")}</summary>${t.folders.filter((f) => f.refs.length).map((f) => `<p class="lab" style="margin-top:8px">${esc(f.name)}</p>${f.refs.map((r) => `<p>${link(r.url, esc(r.title) || null)}${r.note ? ` <span class="mute">${esc(r.note)}</span>` : ""}</p>`).join("")}`).join("")}</details></section>` : ""}
     <section><h2>${L("التعليقات", "Comments")}</h2>${t.thread.map((c) => `<div class="cm"><b>${esc(c.user_id ? user(c.user_id) : c.who)}</b> <small>${stamp(c.at)}</small><p>${esc(c.body)}</p></div>`).join("")}${form("comment", fld("body", L("أضف تعليقاً", "Add a comment"), { rows: 2, req: true, ex: 'maxlength="2000"' }), L("إرسال", "Send"))}</section>
     ${b && tm.rows.length ? `<section><details><summary>${L("سجل الوقت", "Time log")}</summary>${timeRows(tm.rows)}</details></section>` : ""}`, { tools: b || t.stage < 4 ? ib("task-edit", t.id, "pencil", L("تعديل", "Edit")) : "" });
-    $("dlg").scrollTop = y; closed.fn = end; S.pop = "task";
+    $("dlg").scrollTop = y; S.pop = "task";
+    if (typed) { const x = $("dlg").querySelector("form[data-f=comment] textarea"); x.value = typed; S.dirty = true; if (had) x.focus({ preventScroll: true }); }
   }
 };
 export const timeRows = (rows, task) => list(rows.map((e) => `<li class="r"><div><b>${task ? esc(e.title) : esc(user(e.user_id))}</b><small>${day(e.day)} <bdi>${new Date(e.start).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Damascus" })}</bdi>${e.void ? ` · ${L("محذوف", "Removed")}: ${esc(e.note)}` : ""}${e.flags.length ? ` · <span class="late">${e.flags.map((f) => ({ long: L("أكثر من 6 ساعات متواصلة", "Over 6 hours without a break"), night: L("بين منتصف الليل و6 صباحاً", "Between midnight and 6 AM"), auto: L("توقف وحده، لم يجب", "Stopped by itself, no answer") })[f]).join(L("، ", ", "))}</span>` : ""}</small></div><span class="end">${e.end ? hrs((e.end - e.start) / 3600e3) : L("يعمل الآن", "Running")}</span>${boss() && !e.void && e.end ? ib("time-void", e.id, "trash-2", L("حذف هذا الوقت", "Remove this time")) : ""}</li>`), L("لا يوجد وقت مسجل.", "No time recorded."));
 A["time-void"] = async (v) => { const r = await ask(L("عدم احتساب هذا الوقت؟", "Not count this time?"), L("حذف", "Remove"), { reason: L("السبب", "Reason"), danger: true }); if (r) { await post(`/time/${v}/void`, { reason: r }); toast(L("لم يعد محسوباً", "It no longer counts")); redo(); } };
-const redo = () => { if ($("dlg").open && location.hash.startsWith("#/task/")) P.task.open([openT.id], closed.fn, true); else refresh.page(); };
+const redo = () => { if ($("dlg").open && S.pop === "task") P.task.open([openT.id], true); else refresh.page(); };
 A.copycap = () => navigator.clipboard.writeText(openT.t.caption).then(() => toast(L("تم النسخ", "Copied")));
 A["file-del"] = async (v) => { if (await ask(L("حذف الملف؟", "Remove this file?"), L("حذف", "Remove"), { danger: true })) { await del(`/files/${v}`); redo(); } };
 I.up = async (el) => {
-  const fs = [...el.files], t = $("upt"), i = openT.id; if (!fs.length) return; el.disabled = true; S.dirty = true;
+  const fs = [...el.files], t = $("upt"), i = openT.id; if (!fs.length) return; el.disabled = true; const was = S.dirty; S.dirty = true;
   try { for (const [k, f] of fs.entries()) await upload(`/tasks/${i}/files`, f, (p) => { t.textContent = `${fs.length > 1 ? `${k + 1}/${fs.length} ` : ""}${Math.round(p * 100)}%`; }); toast(L("تم الرفع", "Uploaded")); } catch (e) { toast(e.message); }
-  S.dirty = false; if (openT.id === i && $("dlg").open) P.task.open([i], closed.fn, true);
+  if ($("dlg").open && S.pop === "task" && openT.id === i) { S.dirty = was; P.task.open([i], true); }
 };
-F.comment = async (b) => { await post(`/tasks/${openT.id}/comments`, b); S.dirty = false; P.task.open([openT.id], closed.fn, true); };
+F.comment = async (b, f) => { await post(`/tasks/${openT.id}/comments`, b); f.elements.body.value = ""; S.dirty = false; P.task.open([openT.id], true); };
 A.move = async (v) => {
-  const [i, from, to] = v.split(":").map(Number); if (from === to) return; let note = "";
+  const [i, from, to] = v.split(":").map(Number); if (from === to) return; let note = ""; if ($("dlg").open && S.dirty && !(await A.leave())) return;
   if (to === 1 && from >= 2) { note = await ask(L("إعادة للتعديل", "Return for changes"), L("إرسال", "Send"), { reason: L("ما المطلوب تعديله؟", "What should change?") }); if (!note) return; }
   try { await post(`/tasks/${i}/stage`, { to, from, note }); }
   catch (e) {
@@ -96,15 +101,15 @@ A.move = async (v) => {
 };
 A["client-send"] = async (v) => { const t = openT.t, c = await get(`/clients/${t.client_id}`), u = `${site()}/c/${c.portal}`; open(wa(c.phone, c.lang === "en" ? `Hello, "${t.title}" is ready. Please have a look and approve it, or tell us what to change:\n${u}` : `مرحبا، "${t.title}" جاهز. شوفوه ووافقوا عليه أو اكتبوا التعديل المطلوب:\n${u}`), "_blank", "noopener"); };
 
-const taskForm = (t = {}) => { const b = boss(), full = b || !t.id; return form("task", `<input type="hidden" name="id" value="${t.id || ""}">
-  ${full ? `${fld("title", L("المهمة", "Task"), { v: t.title, req: true, ex: 'maxlength="160"' })}${pair(fld("kind", L("النوع", "Type"), { options: Object.entries(KIND()), v: t.kind || "post" }), fld("due", L("التسليم", "Due"), { type: "date", v: t.due || today(), req: true }))}${fld("client_id", L("الزبون", "Client"), { options: clients(), v: t.client_id, blank: L("بدون زبون", "No client") })}${b ? fld("assignee_id", L("المسؤول", "Assigned to"), { options: people().map((u) => [u.id, u.name[S.lang]]), v: t.assignee_id || S.boot.user.id }) : ""}<p id="quota" class="mute" style="margin:-6px 0 12px"></p>` : ["title", "kind", "due", "client_id"].map((k) => `<input type="hidden" name="${k}" value="${esc(t[k] ?? "")}">`).join("")}
-  ${fld("ref_url", L("رابط الريفرنس", "Reference link"), { v: t.ref_url, ex: 'inputmode="url" dir="ltr"' })}${t.id ? fld("work_url", L("رابط العمل المنتهي", "Link to the finished work"), { v: t.work_url, ex: 'inputmode="url" dir="ltr"' }) : ""}
-  ${fld("notes", L("ملاحظات", "Notes"), { v: t.notes, rows: 3 })}${t.id ? fld("caption", L("نص المنشور", "Caption"), { v: t.caption, rows: 4 }) : ""}${b && t.id ? check("in_package", L("ضمن باقة الزبون", "Part of the client's package"), t.in_package) : ""}`, L("حفظ", "Save"), b && t.id ? btn("task-del", t.id, L("حذف المهمة", "Delete task"), "danger") : ""); };
+const taskForm = (t = {}) => { const b = boss(), full = b || !t.id, lock = !b && t.stage > 1 ? "readonly" : ""; return form("task", `<input type="hidden" name="id" value="${t.id || ""}">
+  ${full ? `${fld("title", L("المهمة", "Task"), { v: t.title, req: true, ex: 'maxlength="160"' })}${pair(fld("kind", L("النوع", "Type"), { options: Object.entries(KIND()), v: t.kind || "post" }), fld("due", L("التسليم", "Due"), { type: "date", v: t.due || today(), req: true }))}${fld("client_id", L("الزبون", "Client"), { options: clients(t.client_id), v: t.client_id, blank: L("بدون زبون", "No client") })}${b ? fld("assignee_id", L("المسؤول", "Assigned to"), { options: team(t.assignee_id), v: t.assignee_id || S.boot.user.id }) : ""}<p id="quota" class="mute" style="margin:-6px 0 12px"></p>` : ["title", "kind", "due", "client_id"].map((k) => `<input type="hidden" name="${k}" value="${esc(t[k] ?? "")}">`).join("")}
+  ${fld("ref_url", L("رابط الريفرنس", "Reference link"), { v: t.ref_url, ex: 'inputmode="url" dir="ltr"' })}${t.id ? fld("work_url", L("رابط العمل المنتهي", "Link to the finished work"), { v: t.work_url, ex: `inputmode="url" dir="ltr" ${lock}` }) : ""}
+  ${fld("notes", L("ملاحظات", "Notes"), { v: t.notes, rows: 3 })}${t.id ? fld("caption", L("نص المنشور", "Caption"), { v: t.caption, rows: 4, ex: lock }) : ""}${b && t.id ? check("in_package", L("ضمن باقة الزبون", "Part of the client's package"), t.in_package) : ""}`, L("حفظ", "Save"), b && t.id ? btn("task-del", t.id, L("حذف المهمة", "Delete task"), "danger") : ""); };
 A["task-new"] = (v, el, e, pre) => { const t = pre || (v ? { client_id: v } : {}); dlg(L("مهمة جديدة", "New task"), (S.boot.ai && !pre ? `<div class="acts" style="margin:0 0 16px">${btn("voice", "", `${icon("mic")} ${L("احكِ المهمة بصوتك", "Say the task")}`)}</div>` : "") + taskForm(t)); quota(); if (pre) S.dirty = true; };
-A["task-edit"] = () => { dlg(L("تعديل المهمة", "Edit task"), taskForm(openT.t)); };
-A["late-move"] = async (v) => { const [i, n] = v.split(":").map(Number), t = openT.t; await put(`/tasks/${i}`, { ...t, due: addDays(today(), n) }); P.task.open([i], closed.fn, true); refresh.page(); };
+A["task-edit"] = async () => { if (S.dirty && !(await A.leave())) return; dlg(L("تعديل المهمة", "Edit task"), taskForm(openT.t)); };
+A["late-move"] = async (v) => { const [i, n] = v.split(":").map(Number), t = openT.t; await put(`/tasks/${i}`, { ...t, due: addDays(today(), n) }); P.task.open([i], true); refresh.page(); };
 A["task-del"] = async (v) => { if (await ask(L("حذف هذه المهمة؟", "Delete this task?"), L("حذف", "Delete"), { danger: true })) { await del(`/tasks/${v}`); shut(); refresh.page(); } };
-F.task = async (b) => { const i = b.id; delete b.id; const r = i ? await put(`/tasks/${i}`, b) : await post("/tasks", b); shut(); toast(L("تم الحفظ", "Saved")); refresh.page(); if (W.msg && !i) { post(`/messages/${W.msg}/task`, { task_id: r.id }).catch(() => {}); } W.msg = 0; };
+F.task = async (b) => { const i = b.id; delete b.id; const r = i ? await put(`/tasks/${i}`, b) : await post("/tasks", b), m = W.msg; shut(); toast(L("تم الحفظ", "Saved")); if (m && !i) await post(`/messages/${m}/task`, { task_id: r.id }).catch(() => {}); W.msg = 0; refresh.page(); };
 export const fromMessage = (m) => { W.msg = m.id; A["task-new"]("", null, null, { title: m.body.split("\n")[0].slice(0, 160), notes: m.body.length > 160 || m.body.includes("\n") ? m.body : "", kind: "other" }); closed.fn = () => { W.msg = 0; }; };
 /* tells you when the package is already full */
 async function quota() {
@@ -139,23 +144,23 @@ A["voice-ok"] = async (_, el) => { const r = rec; if (!r) return; el.textContent
 const openS = { s: null };
 P.shoot = {
   over: "calendar", topics: ["shoots"],
-  async open([i], end) {
-    const s = await get(`/shoots/${Number(i) || 0}`), plan = s.status === "planned"; openS.s = s;
+  async open([i], quiet) {
+    const h = location.hash, s = await get(`/shoots/${Number(i) || 0}`); if (quiet ? !$("dlg").open || S.pop !== "shoot" : location.hash !== h) return; const plan = s.status === "planned"; openS.s = s;
     dlg(`${esc(s.client)}${L("، ", ", ")}${esc(s.title)}`, `<section>${kv(L("اليوم", "Day"), `${day(s.date)}${/\d/.test(day(s.date)) ? "" : L("، ", ", ") + fmt(s.date, { day: "numeric", month: "long" })}`)}${kv(L("الوقت", "Time"), `<bdi dir="ltr">${s.start} - ${s.end}</bdi>`)}${s.leave_at ? kv(L("الانطلاق", "Leave at"), `<bdi>${s.leave_at}</bdi>`) : ""}${s.place ? kv(L("المكان", "Place"), esc(s.place)) : ""}${s.map ? kv(L("الموقع", "Map"), link(s.map, L("فتح الخريطة", "Open map"))) : ""}${kv(L("الفريق", "Crew"), who(s.crew))}${s.reels ? kv(L("الريلز", "Reels"), `<bdi>${s.reels}</bdi>`) : ""}${s.editor_id ? kv(L("المونتاج", "Editing"), esc(user(s.editor_id))) : ""}${plan ? "" : kv(L("الحالة", "Status"), s.status === "done" ? L("تم التصوير", "Done") : L("ملغى", "Cancelled"))}</section>
     ${plan ? `<div class="acts">${s.date <= today() ? btn("shoot-done", s.id, L("تم التصوير", "Shoot done"), "p") : ""}${btn("shoot-move", s.id, L("تغيير الموعد", "Change the time"))}${boss() ? btn("shoot-cancel", s.id, L("إلغاء التصوير", "Cancel shoot"), "danger") : ""}</div>` : ""}
     ${s.shots ? `<section><h2>${L("اللقطات المطلوبة", "Shot list")}</h2><p class="txt">${esc(s.shots)}</p></section>` : ""}
-    ${s.folders.some((f) => f.refs.length) ? `<section><h2>${L("الريفرنسات", "References")}</h2>${s.folders.filter((f) => f.refs.length).map((f) => `<p class="lab" style="margin-top:8px">${esc(f.name)}</p>${f.refs.map((r) => `<p>${link(r.url, esc(r.title) || null)}${r.note ? ` <span class="mute">${esc(r.note)}</span>` : ""}</p>`).join("")}`).join("")}</section>` : ""}`, { tools: plan && boss() ? ib("shoot-edit", "", "pencil", L("تعديل", "Edit")) : "" }); closed.fn = end; S.pop = "shoot";
+    ${s.folders.some((f) => f.refs.length) ? `<section><h2>${L("الريفرنسات", "References")}</h2>${s.folders.filter((f) => f.refs.length).map((f) => `<p class="lab" style="margin-top:8px">${esc(f.name)}</p>${f.refs.map((r) => `<p>${link(r.url, esc(r.title) || null)}${r.note ? ` <span class="mute">${esc(r.note)}</span>` : ""}</p>`).join("")}`).join("")}</section>` : ""}`, { tools: plan && boss() ? ib("shoot-edit", "", "pencil", L("تعديل", "Edit")) : "" }); S.pop = "shoot";
   }
 };
 const times = (s) => pair(fld("date", L("اليوم", "Day"), { type: "date", v: s.date || today(), req: true }), fld("start", L("من", "From"), { type: "time", v: s.start || "11:00", req: true }), fld("end", L("إلى", "To"), { type: "time", v: s.end || "13:00", req: true }));
-const shootForm = (s = {}) => form("shoot", `<input type="hidden" name="id" value="${s.id || ""}">${fld("client_id", L("الزبون", "Client"), { options: clients(), v: s.client_id, req: true, blank: L("اختر", "Choose") })}${fld("title", L("ماذا نصوّر", "What we shoot"), { v: s.title, req: true })}${times(s)}${pair(fld("leave_at", L("وقت الانطلاق", "Leave at"), { type: "time", v: s.leave_at }), fld("reels", L("عدد الريلز", "Reels"), { type: "num", v: s.reels || 0 }))}${fld("place", L("المكان", "Place"), { v: s.place })}${fld("map", L("رابط الموقع", "Map link"), { v: s.map, ex: 'inputmode="url" dir="ltr"' })}
+const shootForm = (s = {}) => form("shoot", `<input type="hidden" name="id" value="${s.id || ""}">${fld("client_id", L("الزبون", "Client"), { options: clients(s.client_id), v: s.client_id, req: true, blank: L("اختر", "Choose") })}${fld("title", L("ماذا نصوّر", "What we shoot"), { v: s.title, req: true })}${times(s)}${pair(fld("leave_at", L("وقت الانطلاق", "Leave at"), { type: "time", v: s.leave_at }), fld("reels", L("عدد الريلز", "Reels"), { type: "num", v: s.reels || 0 }))}${fld("place", L("المكان", "Place"), { v: s.place })}${fld("map", L("رابط الموقع", "Map link"), { v: s.map, ex: 'inputmode="url" dir="ltr"' })}
   <fieldset><legend>${L("الفريق", "Crew")}</legend><div class="chks">${people().map((u) => check("crew[]", esc(u.name[S.lang]), (s.crew || []).includes(u.id) || (!s.id && u.id === S.boot.user.id && u.jobs.includes("photographer")), u.id)).join("")}</div></fieldset>
   ${fld("editor_id", L("المونتاج عند", "Editing goes to"), { options: people().map((u) => [u.id, u.name[S.lang]]), v: s.editor_id, blank: L("اختيار تلقائي", "Choose automatically") })}${fld("shots", L("اللقطات المطلوبة", "Shot list"), { v: s.shots, rows: 4 })}`, L("حفظ", "Save"));
 A["shoot-new"] = (v) => dlg(L("موعد تصوير", "New shoot"), shootForm(v ? { client_id: v } : {})); A["shoot-edit"] = () => dlg(L("تعديل التصوير", "Edit shoot"), shootForm(openS.s));
 /* someone is booked at that time: show who, and let the person decide */
 const forced = async (send, b) => { try { return await send(b); } catch (e) { if (e.code !== "clash" || !(await ask(esc(e.message), L("احجز على كل حال", "Book anyway")))) { if (e.code === "clash") return null; throw e; } return send({ ...b, force: 1 }); } };
 F.shoot = async (b) => { const i = b.id; delete b.id; const r = await forced((x) => (i ? put(`/shoots/${i}`, x) : post("/shoots", x)), b); if (!r) return; shut(); toast(L("تم الحفظ", "Saved")); refresh.page(); };
-A["shoot-done"] = async (v) => { const r = await post(`/shoots/${v}/done`); if ($("dlg").open) shut(); toast(r.created ? L(`تم. مهام المونتاج عند ${user(r.editor)}: ${r.created}`, `Done. ${user(r.editor)} got ${r.created} editing tasks`) : L("تم تسجيل التصوير", "Shoot recorded")); refresh.page(); };
+A["shoot-done"] = async (v) => { const r = await post(`/shoots/${v}/done`); if ($("dlg").open) shut(); toast(r.created ? L(`تم. مهام المونتاج عند ${user(r.editor)}: ${r.created}`, `Done. Editing tasks for ${user(r.editor)}: ${r.created}`) : r.linked ? L(`تم. الريلز المخططة أصبحت قيد العمل: ${r.linked}`, `Done. Planned reels now in progress: ${r.linked}`) : L("تم تسجيل التصوير", "Shoot recorded")); refresh.page(); };
 A["shoot-move"] = async (v) => { const s = await get(`/shoots/${v}`); dlg(L("موعد جديد", "New time"), form("shoot-move", `<input type="hidden" name="id" value="${s.id}"><p style="margin-bottom:14px">${esc(s.client)}${L("، ", ", ")}${esc(s.title)}</p>${times({ ...s, date: s.date < today() ? addDays(today(), 1) : s.date })}`, L("حفظ", "Save"))); };
 F["shoot-move"] = async (b) => { const i = b.id; delete b.id; if (!(await forced((x) => post(`/shoots/${i}/move`, x), b))) return; shut(); toast(L("تغيّر الموعد وعلم الفريق", "Moved, and the crew was told")); refresh.page(); };
 A["shoot-cancel"] = async (v) => { if (await ask(L("إلغاء هذا التصوير؟ سيصل إشعار للفريق.", "Cancel this shoot? The crew gets a notification."), L("إلغاء التصوير", "Cancel shoot"), { danger: true })) { await post(`/shoots/${v}/cancel`); shut(); refresh.page(); } };

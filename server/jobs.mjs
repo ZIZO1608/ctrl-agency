@@ -8,13 +8,13 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
   const once = (key, fn) => { if (db.one("SELECT 1 FROM sent_reminders WHERE key=?", key)) return; try { db.tx(() => { db.run("INSERT INTO sent_reminders(key,at) VALUES(?,?)", key, iso()); fn(); }); } catch (e) { db.error(`reminder ${key}`, e); } };
   function backup(name = `ctrl-${local().date}.db`){
     const dir = path.join(db.dir, "backups"); fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, name), tmp = file + ".tmp"; fs.rmSync(tmp, { force: true });
-    db.run("VACUUM INTO ?", tmp); fs.renameSync(tmp, file);
+    const file = path.join(dir, name), tmp = file + ".tmp"; for (const f of fs.readdirSync(dir)) if (f.endsWith(".tmp")) fs.rmSync(path.join(dir, f), { force: true });
+    try { db.run("VACUUM INTO ?", tmp); fs.renameSync(tmp, file); } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
     for (const f of fs.readdirSync(dir).filter((x) => /^ctrl-\d{4}-\d\d-\d\d\.db$/.test(x)).sort().slice(0, -14)) fs.rmSync(path.join(dir, f));
     return file;
   }
   const api = {};
-  let backedUp = "";
+  let backedUp = "", again = 0;
   function tick(now = new Date()){
     if (api.team) api.team.check(now.getTime());
     const s = db.settings(), t = local(now), m = mins(t.time), open = mins(s.morning);
@@ -36,11 +36,15 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
       for (const x of db.all("SELECT s.*, c.name client FROM shoots s JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date<? AND s.date>=?", t.date, addDays(t.date, -7))) if (!db.one("SELECT 1 FROM sent_reminders WHERE key=?", `after:${x.id}:${x.date}:${x.end}`)) once(`after:${x.id}:${x.date}:${x.end}`, () => notify(crew(x.id), { ar: [`هل تم تصوير ${x.client}؟`, x.date], en: [`Did the ${x.client} shoot happen?`, x.date] }, `#/shoot/${x.id}`));
       once(`invoices:${t.month}`, () => { const n = money.monthly(t.month); if (n) notify(mgmt(), { ar: ["فواتير الشهر جاهزة للموافقة", `${n} مسودة`], en: ["This month's invoices are ready to approve", `${n} drafts`] }, "#/money/invoices"); });
       if (Number(t.date.slice(8)) >= 25) once(`plan:${addMonths(t.month, 1)}`, () => { if (!db.one("SELECT 1 FROM plan_items WHERE month=?", addMonths(t.month, 1))) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["حان وقت خطة الشهر القادم", "أنشئ المسودة من التقويم"], en: ["Time to plan next month", "Make the draft from the calendar"] }, "#/plan"); });
-      if (Number(t.date.slice(8)) <= 7) once(`award:${addMonths(t.month, -1)}`, () => { const m = addMonths(t.month, -1); if (!db.one("SELECT 1 FROM awards WHERE month=?", m) && db.one("SELECT 1 FROM tasks WHERE stage=4 AND substr(done_at,1,7)=?", m)) notify(mgmt(), { ar: ["اختاروا موظف الشهر", m], en: ["Choose the employee of the month", m] }, `#/team/${m}`); });
+      if (Number(t.date.slice(8)) <= 7) once(`award:${addMonths(t.month, -1)}`, () => { const m = addMonths(t.month, -1); if (!db.one("SELECT 1 FROM awards WHERE month=?", m) && db.one("SELECT 1 FROM tasks WHERE stage=4 AND substr(first_done,1,7)=?", m)) notify(mgmt(), { ar: ["اختاروا موظف الشهر", m], en: ["Choose the employee of the month", m] }, `#/team/${m}`); });
       once(`late:${t.date}`, () => { const l = money.invoices("i.status='issued' AND i.due<?", t.date).filter((i) => i.open > 0 && [1, 7, 14, 30].includes(Math.round((Date.parse(t.date) - Date.parse(i.due)) / 864e5))); if (l.length) notify(mgmt(), { ar: ["فواتير متأخرة", l.map((i) => i.client).join("، ")], en: ["Late invoices", l.map((i) => i.client).join(", ")] }, "#/money/invoices"); });
       once(`follow:${t.date}`, () => { const n = db.one("SELECT COUNT(*) n FROM leads WHERE status='contacted' AND follow_on<=?", t.date).n; if (n) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["متابعة زبائن جدد", `${n} بانتظار رسالة متابعة`], en: ["Follow up with leads", `${n} to follow up`] }, "#/leads"); });
     }
-    if (backedUp !== t.date) { backedUp = t.date; if (!fs.existsSync(path.join(db.dir, "backups", `ctrl-${t.date}.db`))) try { backup(`ctrl-${t.date}.db`); } catch (e) { db.error("backup", e); } }
+    if (backedUp !== t.date && now.getTime() >= again) {
+      try { if (!fs.existsSync(path.join(db.dir, "backups", `ctrl-${t.date}.db`))) backup(`ctrl-${t.date}.db`); backedUp = t.date; }
+      catch (e) { again = now.getTime() + 30 * 60e3; db.error("backup", e); once(`backup:${t.date}`, () => notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["لم تُحفظ النسخة الاحتياطية", "سنحاول كل نصف ساعة. راجع مساحة السيرفر."], en: ["Today's backup failed", "It tries again every half hour. Check the server's free space."] }, "#/settings/dev")); }
+    }
+    db.run("DELETE FROM requests WHERE at<?", new Date(now.getTime() - 3 * 864e5).toISOString());
     db.run("DELETE FROM sent_reminders WHERE at<? AND key NOT LIKE 'invoices:%' AND key NOT LIKE 'plan:%'", new Date(now.getTime() - 60 * 864e5).toISOString());
   }
   let timer;

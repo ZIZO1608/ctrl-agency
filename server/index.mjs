@@ -2,6 +2,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { pipeline } from "node:stream";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { openDb } from "./db.mjs";
@@ -12,11 +13,14 @@ import { makeJobs } from "./jobs.mjs";
 import { makeLeads } from "./leads.mjs";
 import { makeApi } from "./api.mjs";
 import { closePdf } from "./docs.mjs";
-import { fail, sha } from "./util.mjs";
+import { fail, sha, iso } from "./util.mjs";
 
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), "../public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 const CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+// the phone's saved copy of the app is named after its content, so an update replaces all files together
+const BUILD = (() => { const h = crypto.createHash("sha256"); for (const f of fs.readdirSync(PUB, { recursive: true }).map(String).sort()) { const x = path.join(PUB, f); if (fs.statSync(x).isFile()) h.update(f).update(fs.readFileSync(x)); } return h.digest("hex").slice(0, 12); })();
+const SW = fs.readFileSync(path.join(PUB, "sw.js"), "utf8").replace('"app-dev"', `"app-${BUILD}"`);
 const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 300) * 1048576;
 
 export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.startsWith("https:"), send, env } = {}){
@@ -33,7 +37,8 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
 
   async function body(req){
     const max = 512 * 1024, chunks = []; let n = 0;
-    for await (const c of req) { n += c.length; if (n > max) throw fail(413, "الطلب كبير جداً|The request is too large"); chunks.push(c); }
+    try { for await (const c of req) { n += c.length; if (n > max) throw fail(413, "الطلب كبير جداً|The request is too large"); chunks.push(c); } }
+    catch (e) { throw e.expose ? e : fail(400, "انقطع الاتصال|The connection was cut off"); }   // weak internet is not an error of the system
     if (!n) return {};
     let b; try { b = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw fail(400, "طلب غير صالح|Not a valid request"); }
     if (!b || typeof b !== "object" || Array.isArray(b)) throw fail(400, "طلب غير صالح|Not a valid request"); return b;
@@ -45,7 +50,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
     let start = 0, end = st.size - 1; const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
     if (m && (m[1] || m[2])) { if (m[1]) { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); } else start = Math.max(0, st.size - Number(m[2])); if (start > end) { res.statusCode = 416; res.setHeader("Content-Range", `bytes */${st.size}`); return res.end(); } res.statusCode = 206; res.setHeader("Content-Range", `bytes ${start}-${end}/${st.size}`); }
     res.setHeader("Content-Length", Math.max(0, end - start + 1)); if (req.method === "HEAD" || !st.size) return res.end();
-    fs.createReadStream(file, { start, end }).on("error", () => res.destroy()).pipe(res);
+    pipeline(fs.createReadStream(file, { start, end }), res, () => {});   // also closes the file when the visitor leaves halfway
   }
   function save(req, rel){
     return new Promise((ok, no) => {
@@ -61,9 +66,20 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   }
   const page = (req, res, f) => sendFile(req, res, path.join(PUB, f), { type: TYPES[path.extname(f)] || "application/octet-stream", name: path.basename(f), cache: f.startsWith("fonts/") || f.startsWith("fonts\\") ? "public, max-age=31536000, immutable" : "no-cache" });
 
+  // weak internet: a form that is sent again after a lost answer gets the first answer back instead of a second record
+  function once(r, c, p){
+    if (r.fn.constructor.name === "AsyncFunction") return r.fn(c);
+    const { _req, ...sent } = c.b, key = `${c.user.id}|${p}|${String(_req).slice(0, 60)}`, h = sha(JSON.stringify({ ...sent, force: undefined }));
+    return db.tx(() => {
+      const old = db.one("SELECT * FROM requests WHERE key=?", key);
+      if (old && old.sent !== h) throw fail(409, "حُفظ هذا من قبل. أغلق النافذة وتأكد من القائمة قبل الإضافة مرة ثانية.|This was already saved. Close the form and check the list before adding it again.");
+      if (old) return JSON.parse(old.answer);
+      const a = r.fn(c) ?? {}; db.run("INSERT INTO requests VALUES(?,?,?,?)", key, h, JSON.stringify(a), iso()); return a;
+    });
+  }
   async function handle(req, res){
     headers(res);
-    const u = new URL(req.url, "http://x"), p = u.pathname, method = req.method;
+    let u; try { u = new URL("http://x" + req.url); } catch { throw fail(400, "طلب غير صالح|Not a valid request"); } const p = u.pathname, method = req.method;
     if (p === "/healthz") { db.one("SELECT 1"); return json(res, 200, { ok: true }); }
     const cookies = Object.fromEntries(String(req.headers.cookie || "").split(";").map((x) => { const i = x.indexOf("="); return [x.slice(0, i).trim(), x.slice(i + 1).trim()]; })), tk = cookies[COOKIE];
     // Coolify's proxy adds the visitor's address at the end of this list
@@ -84,10 +100,11 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
         setCookie: (v) => res.setHeader("Set-Cookie", `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}; Max-Age=${v ? auth.DAYS * 86400 : 0}`),
         file(f){ c.sent = true; sendFile(req, res, path.join(dir, "files", f.path), { type: f.mime, name: f.name }); }, download(f, name){ c.sent = true; sendFile(req, res, f, { type: "application/octet-stream", name, inline: false, cache: "no-store" }); },
         pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
-      const out = await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
+      const out = method === "POST" && !upload && user && c.b._req ? once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }
     if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
     if (p === "/") return page(req, res, "index.html");
+    if (p === "/sw.js") { res.setHeader("Content-Type", TYPES[".js"]); res.setHeader("Cache-Control", "no-cache"); return res.end(SW); }
     if (/^\/c\/[\w-]{10,60}$/.test(p)) return page(req, res, "client.html");
     const f = path.normalize(decodeURIComponent(p)).replace(/^[/\\]+/, ""); if (f.includes("..") || f.includes("\0") || !TYPES[path.extname(f)] || !fs.existsSync(path.join(PUB, f))) throw fail(404, "غير موجود|Not found");
     return page(req, res, f);

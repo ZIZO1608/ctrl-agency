@@ -59,7 +59,7 @@ test("a day of money: every number checked by hand", async () => {
 });
 test("shoots: clash, done makes editing work, only the crew sees it", async () => {
   const s = { client_id: cid, title: "Menu", date: today, start: "10:00", end: "12:00", crew: [omar.id], reels: 2 }, i = ok(await boss("POST", "/api/shoots", s)).id; eq((await boss("POST", "/api/shoots", { ...s, start: "11:00", end: "13:00" })).j.code, "clash"); eq((await boss("POST", "/api/shoots", { ...s, leave_at: "10:30", start: "10:00" })).s, 400);
-  eq((await sara("GET", `/api/shoots/${i}`)).s, 404); ok(await omar("GET", `/api/shoots/${i}`)); const r = ok(await omar("POST", `/api/shoots/${i}/done`)); eq(r.created, 2); eq(r.editor, sara.id); eq((await omar("POST", `/api/shoots/${i}/done`)).s, 400);
+  eq((await sara("GET", `/api/shoots/${i}`)).s, 404); ok(await omar("GET", `/api/shoots/${i}`)); const r = ok(await omar("POST", `/api/shoots/${i}/done`)); eq(r.created, 0); eq(r.linked, 2, "reels already planned are used first"); eq(r.editor, sara.id); eq((await omar("POST", `/api/shoots/${i}/done`)).s, 400);
 });
 test("month plan spreads the package and turns into tasks once", async () => {
   const m = addMonths(month, 2); eq(ok(await boss("POST", `/api/plan/${m}/make`)).made, 6); eq(ok(await boss("POST", `/api/plan/${m}/make`)).made, 0); const p = ok(await boss("GET", `/api/plan/${m}`)).items; assert.ok(p.every((i) => new Date(i.date + "T12:00Z").getUTCDay() !== 5)); eq(new Set(p.map((i) => i.date)).size, 6);
