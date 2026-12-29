@@ -188,7 +188,9 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-a]"); if (!b || !A[b.dataset.a]) return;
   if (b.tagName === "A") e.preventDefault(); run(b, () => A[b.dataset.a](b.dataset.v, b, e));
 });
-$("dlg").addEventListener("cancel", (e) => { e.preventDefault(); A.close(); });
+// Escape works like the close button. After a few presses the browser would close the window by itself, so it never gets the key
+document.addEventListener("keydown", (e) => { if (e.key !== "Escape" || !$("dlg").open) return; e.preventDefault(); if ($("ask").open) $("ask").close(""); else A.close(); });
+$("dlg").addEventListener("cancel", (e) => { e.preventDefault(); if (!$("ask").open) A.close(); });
 document.addEventListener("submit", (e) => {
   const f = e.target; if (!f.dataset.f) return; e.preventDefault(); const er = f.querySelector(".err"), b = f.querySelector("button.p") || f; if (er) er.hidden = true;
   const bad = [...f.elements].find((x) => x.willValidate && !x.checkValidity());

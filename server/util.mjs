@@ -71,6 +71,7 @@ export const V = {
   phone(v, n){ v = V.str(v, n, { max: 40 }); if (v && !/^[+\d][\d\s().-]{5,}$/.test(v)) throw wrong(n); return v; }
 };
 
-/* when a piece was handed in: the last move before management accepted it, if that move was "sent for review". Something sent early, returned and never sent again was not handed in early */
+/* when a piece was handed in: the last move before management accepted it, if that move was "sent for review", or else the moment it was accepted. Something sent early, returned and never sent again was not handed in early, and waiting for the client never counts */
 const moved = `a.entity='task' AND a.entity_id=t.id AND a.action='move'`;
-export const SENT = `(SELECT CASE WHEN a.detail LIKE '%> 2' THEN a.at END FROM activity a WHERE ${moved} AND a.id < COALESCE((SELECT MIN(a.id) FROM activity a WHERE ${moved} AND (a.detail LIKE '%> 3' OR a.detail LIKE '%> 4')), 9e15) ORDER BY a.id DESC LIMIT 1)`;
+const accepted = `(SELECT MIN(a.id) FROM activity a WHERE ${moved} AND (a.detail LIKE '%> 3' OR a.detail LIKE '%> 4'))`;
+export const SENT = `COALESCE((SELECT CASE WHEN a.detail LIKE '%> 2' THEN a.at END FROM activity a WHERE ${moved} AND a.id < COALESCE(${accepted}, 9e15) ORDER BY a.id DESC LIMIT 1), (SELECT x.at FROM activity x WHERE x.id=${accepted}))`;

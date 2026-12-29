@@ -100,8 +100,12 @@ export function makeMoney(db){
     if (usd < 1) throw bad("المبلغ صغير جداً", "The amount is too small");
     return { currency: cur, amount: a, rate: r, usd };
   }
-  // the latest day's rate becomes the rate used everywhere; an old payment entered late doesn't change it
-  function newRate(date, rate){ if (!db.one("SELECT 1 FROM (SELECT date FROM payments WHERE void=0 AND currency='SYP' UNION ALL SELECT date FROM expenses WHERE void=0 AND currency='SYP') WHERE date>?", date)) db.setKv("syp_rate", rate); }
+  // the rate used everywhere: the newest of the last pound payment or expense and the last rate typed in Settings. A cancelled entry no longer counts
+  function newRate(){
+    const e = db.one("SELECT date, created_at at, rate FROM (SELECT date,created_at,rate FROM payments WHERE void=0 AND currency='SYP' UNION ALL SELECT date,created_at,rate FROM expenses WHERE void=0 AND currency='SYP') ORDER BY date DESC, created_at DESC LIMIT 1"), t = db.getKv("syp_typed");
+    const x = e && t ? (e.date > t.date || (e.date === t.date && e.at > t.at) ? e : t) : e || t; db.setKv("syp_rate", x ? x.rate : 0);
+  }
+  function typeRate(rate){ db.setKv("syp_typed", { rate, date: local().date, at: iso() }); db.setKv("syp_rate", rate); }
   function pay(u, { client_id, invoice_id, holder_id, date, note, ...m }){
     return db.tx(() => {
       const c = inUsd(m), inv = invoice_id ? invoice(invoice_id) : null;
@@ -109,7 +113,7 @@ export function makeMoney(db){
       const id = db.insert("payments", { number: number("REC"), client_id, ...c, holder_id, date, note, token: token(18), created_by: u.id, created_at: iso() });
       if (inv) { const x = Math.min(c.usd, openOf(inv)); if (x > 0) db.insert("allocations", { payment_id: id, invoice_id: inv.id, usd: x }); }
       useCredit(client_id);
-      if (c.currency === "SYP") newRate(date, c.rate);
+      if (c.currency === "SYP") newRate();
       const p = db.one("SELECT * FROM payments WHERE id=?", id); db.log(u, "pay", "payment", id, `${p.number} $${(c.usd / 100).toFixed(2)}`);
       return p;
     });
@@ -118,7 +122,7 @@ export function makeMoney(db){
     return db.tx(() => {
       const p = db.one("SELECT * FROM payments WHERE id=?", id);
       if (!p || p.void) throw bad("الدفعة ملغاة من قبل", "This payment is already cancelled");
-      db.run("UPDATE payments SET void=1, void_reason=? WHERE id=?", reason, id); db.run("DELETE FROM allocations WHERE payment_id=?", id);
+      db.run("UPDATE payments SET void=1, void_reason=? WHERE id=?", reason, id); db.run("DELETE FROM allocations WHERE payment_id=?", id); if (p.currency === "SYP") newRate();
       useCredit(p.client_id); db.log(u, "void", "payment", id, `${p.number}: ${reason}`);
     });
   }
@@ -175,12 +179,12 @@ export function makeMoney(db){
     const cats = {}; for (const e of exp) cats[e.category] = (cats[e.category] || 0) + e.usd;
     const team = db.all("SELECT * FROM users ORDER BY id").map((x) => {
       const r = db.one("SELECT * FROM pay_rates WHERE user_id=? AND month<=? ORDER BY month DESC LIMIT 1", x.id, month) || { salary: 0, rate_post: 0, rate_reel: 0, rate_shoot: 0 };
-      const t = db.one("SELECT COALESCE(SUM(kind IN ('post','design')),0) posts, COALESCE(SUM(kind='reel'),0) reels FROM tasks WHERE deleted=0 AND assignee_id=? AND substr(first_done,1,7)=?", x.id, month);
+      const t = db.one("SELECT COALESCE(SUM(kind IN ('post','design')),0) posts, COALESCE(SUM(kind='reel'),0) reels FROM tasks WHERE deleted=0 AND done_by=? AND substr(first_done,1,7)=?", x.id, month);
       const sh = db.one("SELECT COUNT(*) n FROM shoot_crew k JOIN shoots s ON s.id=k.shoot_id WHERE k.user_id=? AND s.status='done' AND s.date LIKE ?", x.id, like).n;
       const due = r.salary + t.posts * r.rate_post + t.reels * r.rate_reel + sh * r.rate_shoot;
       return { user_id: x.id, active: x.active, posts: t.posts, reels: t.reels, shoots: sh, due, paid: db.one("SELECT COALESCE(SUM(usd),0) s FROM expenses WHERE void=0 AND category='salary' AND payee_id=? AND date LIKE ?", x.id, like).s };
     }).filter((x) => x.active || x.due || x.paid);
     return { month, income, costs, profit: income - costs, received: got, draws: cats.draw || 0, cats, clients, team, cash: cash() };
   }
-  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, newRate, packLine };
+  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, newRate, typeRate, packLine };
 }

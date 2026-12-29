@@ -116,5 +116,7 @@ export async function copy(t) { try { await navigator.clipboard.writeText(t); to
 
 /* ---- registry: pages add their buttons, forms and live fields here ---- */
 export const A = {}, F = {}, I = {}, P = {};
+// what was typed after pressing send, while the answer was on its way
+export const rest = (now, sent) => (now === sent ? "" : now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
 export const go = (h) => hooks.go(h);
 export const refresh = { page() {}, boot() {} };

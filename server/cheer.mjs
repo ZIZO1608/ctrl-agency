@@ -6,7 +6,7 @@ const ICONS = ["👏", "🔥", "🎯", "💡", "🤝", "🏆"];
 export function cheerRoutes({ on, db, notes, broadcast, T, h }){
   const { all, one, run, insert, tx, log } = db, { id, row, person, boss, no } = h;
   // the day it was first sent for review counts, not how long the client took to answer
-  const work = all.bind(null, `SELECT t.id, t.assignee_id u, t.due, t.first_done done_at, t.revisions, ${SENT} sent FROM tasks t WHERE t.deleted=0 AND t.stage=4 AND t.first_done BETWEEN ? AND ?`);
+  const work = all.bind(null, `SELECT t.id, COALESCE(t.done_by, t.assignee_id) u, t.due, t.first_done done_at, t.revisions, ${SENT} sent FROM tasks t WHERE t.deleted=0 AND t.stage=4 AND t.first_done BETWEEN ? AND ?`);
   function tally(from, to){
     const m = new Map(), of = (u) => { if (!m.has(u)) m.set(u, { early: 0, ontime: 0, late: 0, shoots: 0, shouts: 0, revisions: 0, points: 0 }); return m.get(u); };
     for (const t of work(from, to)) { const d = t.sent ? local(new Date(t.sent)).date : t.done_at, r = of(t.u); r[d < t.due ? "early" : d === t.due ? "ontime" : "late"]++; r.revisions += t.revisions; }

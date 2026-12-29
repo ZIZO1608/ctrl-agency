@@ -1,5 +1,5 @@
 /* The daily work: today, tasks, shoots, calendar and the month plan. */
-import { S, $, L, esc, boss, get, post, put, del, upload, icon, ib, btn, kv, list, opts, fld, pair, check, seg, monthNav, table, link, dlg, shut, form, ask, toast, closed, A, F, I, P, go, refresh, today, addDays, addMonths, wd, fmt, day, month, stamp, m$, hrs, KIND, STAGE, user, clientOf, people, wa, site, Oops } from "/lib.js";
+import { S, $, L, esc, boss, get, post, put, del, upload, icon, ib, btn, kv, list, opts, fld, pair, check, seg, monthNav, table, link, dlg, shut, rest, form, ask, toast, closed, A, F, I, P, go, refresh, today, addDays, addMonths, wd, fmt, day, month, stamp, m$, hrs, KIND, STAGE, user, clientOf, people, wa, site, Oops } from "/lib.js";
 
 const W = { person: "", client: "", stage: 1, view: "week", ideas: null };
 const who = (l) => l.map((i) => esc(user(i))).join(L("، ", ", "));
@@ -87,7 +87,7 @@ I.up = async (el) => {
   try { for (const [k, f] of fs.entries()) await upload(`/tasks/${i}/files`, f, (p) => { t.textContent = `${fs.length > 1 ? `${k + 1}/${fs.length} ` : ""}${Math.round(p * 100)}%`; }); toast(L("تم الرفع", "Uploaded")); } catch (e) { toast(e.message); }
   if ($("dlg").open && S.pop === "task" && openT.id === i) { S.dirty = was; P.task.open([i], true); }
 };
-F.comment = async (b, f) => { await post(`/tasks/${openT.id}/comments`, b); f.elements.body.value = ""; S.dirty = false; P.task.open([openT.id], true); };
+F.comment = async (b, f) => { await post(`/tasks/${openT.id}/comments`, b); const x = f.elements.body; x.value = rest(x.value, b.body); S.dirty = !!x.value; P.task.open([openT.id], true); };
 A.move = async (v) => {
   const [i, from, to] = v.split(":").map(Number); if (from === to) return; let note = ""; if ($("dlg").open && S.dirty && !(await A.leave())) return;
   if (to === 1 && from >= 2) { note = await ask(L("إعادة للتعديل", "Return for changes"), L("إرسال", "Send"), { reason: L("ما المطلوب تعديله؟", "What should change?") }); if (!note) return; }
@@ -107,9 +107,10 @@ const taskForm = (t = {}) => { const b = boss(), full = b || !t.id, lock = !b &&
   ${fld("notes", L("ملاحظات", "Notes"), { v: t.notes, rows: 3 })}${t.id ? fld("caption", L("نص المنشور", "Caption"), { v: t.caption, rows: 4, ex: lock }) : ""}${b && t.id ? check("in_package", L("ضمن باقة الزبون", "Part of the client's package"), t.in_package) : ""}`, L("حفظ", "Save"), b && t.id ? btn("task-del", t.id, L("حذف المهمة", "Delete task"), "danger") : ""); };
 A["task-new"] = (v, el, e, pre) => { const t = pre || (v ? { client_id: v } : {}); dlg(L("مهمة جديدة", "New task"), (S.boot.ai && !pre ? `<div class="acts" style="margin:0 0 16px">${btn("voice", "", `${icon("mic")} ${L("احكِ المهمة بصوتك", "Say the task")}`)}</div>` : "") + taskForm(t)); quota(); if (pre) S.dirty = true; };
 A["task-edit"] = async () => { if (S.dirty && !(await A.leave())) return; dlg(L("تعديل المهمة", "Edit task"), taskForm(openT.t)); };
-A["late-move"] = async (v) => { const [i, n] = v.split(":").map(Number), t = openT.t; await put(`/tasks/${i}`, { ...t, due: addDays(today(), n) }); P.task.open([i], true); refresh.page(); };
+A["late-move"] = async (v) => { const [i, n] = v.split(":").map(Number); await put(`/tasks/${i}`, { due: addDays(today(), n) }); P.task.open([i], true); refresh.page(); };
 A["task-del"] = async (v) => { if (await ask(L("حذف هذه المهمة؟", "Delete this task?"), L("حذف", "Delete"), { danger: true })) { await del(`/tasks/${v}`); shut(); refresh.page(); } };
-F.task = async (b) => { const i = b.id; delete b.id; const r = i ? await put(`/tasks/${i}`, b) : await post("/tasks", b), m = W.msg; shut(); toast(L("تم الحفظ", "Saved")); if (m && !i) await post(`/messages/${m}/task`, { task_id: r.id }).catch(() => {}); W.msg = 0; refresh.page(); };
+F.task = async (b) => { const i = b.id; delete b.id; if (i) for (const k in b) if (k in openT.t && String(openT.t[k] ?? "") === String(b[k])) delete b[k];   // send only what changed
+  const r = i ? await put(`/tasks/${i}`, b) : await post("/tasks", b), m = W.msg; shut(); toast(L("تم الحفظ", "Saved")); if (m && !i) await post(`/messages/${m}/task`, { task_id: r.id }).catch(() => {}); W.msg = 0; refresh.page(); };
 export const fromMessage = (m) => { W.msg = m.id; A["task-new"]("", null, null, { title: m.body.split("\n")[0].slice(0, 160), notes: m.body.length > 160 || m.body.includes("\n") ? m.body : "", kind: "other" }); closed.fn = () => { W.msg = 0; }; };
 /* tells you when the package is already full */
 async function quota() {

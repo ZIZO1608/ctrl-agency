@@ -125,6 +125,9 @@ CREATE TABLE pay_rates (user_id INTEGER NOT NULL REFERENCES users(id), month TEX
 INSERT INTO pay_rates SELECT id, substr(created_at,1,7), salary, rate_post, rate_reel, rate_shoot FROM users;
 INSERT OR REPLACE INTO pay_rates SELECT id, strftime('%Y-%m', COALESCE((SELECT MAX(a.at) FROM activity a WHERE a.entity='user' AND a.action='edit' AND a.entity_id=users.id), created_at), 'start of month', '+1 month'), 0, rate_post, rate_reel, rate_shoot FROM users WHERE active=0;
 CREATE TABLE requests (key TEXT PRIMARY KEY, sent TEXT NOT NULL, answer TEXT NOT NULL, at TEXT NOT NULL) STRICT;       -- the same form sent twice is saved once
+`,
+`ALTER TABLE tasks ADD COLUMN done_by INTEGER REFERENCES users(id);      -- whoever finished it is the one paid, also when it is given to someone else later
+UPDATE tasks SET done_by=assignee_id WHERE first_done IS NOT NULL;
 `];
 
 export const DEFAULTS = {

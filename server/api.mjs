@@ -96,7 +96,7 @@ export function makeApi({ db, auth, money, notes, jobs, leads, broadcast, public
     broadcast("tasks"); return { id: i };
   }));
   on("PUT", "/api/tasks/:id", "staff", (c) => tx(() => {
-    const t = task(c); let r = taskIn(c.b, c.user, t);
+    const t = task(c); let r = taskIn({ ...t, ...c.b }, c.user, t);   // only what was sent changes, the rest may have been edited by someone else meanwhile
     if (!boss(c.user)) r = { notes: r.notes, caption: r.caption, ref_url: r.ref_url, work_url: r.work_url };
     if (t.stage === 4 && !boss(c.user)) throw no();
     // after it was sent for review, what the client will see is locked for employees
@@ -113,8 +113,10 @@ export function makeApi({ db, auth, money, notes, jobs, leads, broadcast, public
     const back = to === 1 && t.stage >= 2;
     // finishing needs something to look at: a file, a link, or for other work a written note
     if (to === 2 && u && u.id === t.assignee_id && !t.work_url && !one("SELECT 1 FROM files WHERE task_id=?", t.id) && !(t.kind === "other" && note)) throw fail(400, t.kind === "other" ? "أضف ملفاً أو رابطاً أو اكتب ما أنجزته|Add a file, a link, or write what you finished" : "أضف ملف العمل أو رابطه قبل الإرسال|Add the finished file or its link before sending", "proof");
+    // moved to done by mistake: undone the same day, or put back to the start, it was never finished
+    const slip = t.stage === 4 && (to === 0 || t.first_done === local().date);
     if (to !== 1) T.stopTask(t.id);
-    update("tasks", t.id, { stage: to, done_at: to === 4 ? local().date : null, ...(to === 4 && !t.first_done ? { first_done: local().date } : {}), approved_via: to === 4 ? via || "admin" : null, revisions: t.revisions + (back ? 1 : 0), client_changes: t.client_changes + (back && t.stage === 3 ? 1 : 0) });
+    update("tasks", t.id, { stage: to, done_at: to === 4 ? local().date : null, ...(to === 4 && !t.first_done ? { first_done: local().date, done_by: t.assignee_id } : slip ? { first_done: null, done_by: null } : {}), approved_via: to === 4 ? via || "admin" : null, revisions: t.revisions + (back ? 1 : 0), client_changes: t.client_changes + (back && t.stage === 3 ? 1 : 0) });
     T.charge(t, to, back);
     if (note) say(t, u, note);
     if (u) log(u, "move", "task", t.id, `${t.title}: ${t.stage} > ${to}`); else insert("activity", { user_id: null, who: cname(t.client_id), action: to === 4 ? "approve" : "change", entity: "task", entity_id: t.id, detail: t.title, at: iso() });
@@ -279,8 +281,8 @@ export function makeApi({ db, auth, money, notes, jobs, leads, broadcast, public
   on("POST", "/api/payments", "mgmt", (c) => { const p = money.pay(c.user, { client_id: client(c.b.client_id), invoice_id: V.int(c.b.invoice_id, "الفاتورة / Invoice", { req: false }), holder_id: holder(c.b.holder_id, "استلمها / Received by"), date: date(c.b), note: note(c.b), amount: c.b.amount, currency: c.b.currency, rate: c.b.rate }); broadcast("money"); return { id: p.id, number: p.number, token: p.token }; });
   on("POST", "/api/payments/:id/void", "mgmt", (c) => { money.voidPayment(c.user, id(c), why(c.b)); broadcast("money"); return {}; });
   on("GET", "/api/expenses/:month", "mgmt", (c) => ({ rows: all("SELECT e.*, c.name client FROM expenses e LEFT JOIN clients c ON c.id=e.client_id WHERE e.date LIKE ? ORDER BY e.date DESC,e.id DESC", V.month(c.p.month, "month") + "-%"), transfers: all("SELECT * FROM transfers WHERE date LIKE ? ORDER BY date DESC,id DESC", c.p.month + "-%") }));
-  on("POST", "/api/expenses", "mgmt", (c) => tx(() => { const cat = V.one(c.b.category, CATS, "النوع / Type"), people = cat === "salary" || cat === "draw"; const m = money.inUsd(c.b), i = insert("expenses", { date: date(c.b), category: cat, ...m, client_id: people ? null : client(c.b.client_id, { req: false }), payee_id: people ? person(c.b.payee_id, "لمين / Paid to") : null, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() }); if (m.currency === "SYP") money.newRate(date(c.b), m.rate); log(c.user, "create", "expense", i, `${cat} $${(m.usd / 100).toFixed(2)}`); broadcast("money"); return { id: i }; }));
-  on("POST", "/api/expenses/:id/void", "mgmt", (c) => { const e = row("expenses", id(c)); update("expenses", e.id, { void: 1 }); log(c.user, "void", "expense", e.id, `$${(e.usd / 100).toFixed(2)}`); broadcast("money"); return {}; });
+  on("POST", "/api/expenses", "mgmt", (c) => tx(() => { const cat = V.one(c.b.category, CATS, "النوع / Type"), people = cat === "salary" || cat === "draw"; const m = money.inUsd(c.b), i = insert("expenses", { date: date(c.b), category: cat, ...m, client_id: people ? null : client(c.b.client_id, { req: false }), payee_id: people ? person(c.b.payee_id, "لمين / Paid to") : null, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() }); if (m.currency === "SYP") money.newRate(); log(c.user, "create", "expense", i, `${cat} $${(m.usd / 100).toFixed(2)}`); broadcast("money"); return { id: i }; }));
+  on("POST", "/api/expenses/:id/void", "mgmt", (c) => { const e = row("expenses", id(c)); update("expenses", e.id, { void: 1 }); money.newRate(); log(c.user, "void", "expense", e.id, `$${(e.usd / 100).toFixed(2)}`); broadcast("money"); return {}; });
   on("POST", "/api/transfers", "mgmt", (c) => { const from = holder(c.b.from_id, "من / From", true), to = holder(c.b.to_id, "إلى / To"); if (from === to) throw bad("اختر شخصين مختلفين", "Choose two different people"); const i = insert("transfers", { date: date(c.b), from_id: from, to_id: to, ...money.inUsd(c.b), note: note(c.b), created_by: c.user.id, created_at: iso() }); log(c.user, "create", "transfer", i); broadcast("money"); return { id: i }; });
   on("POST", "/api/transfers/:id/void", "mgmt", (c) => { const t = row("transfers", id(c)); update("transfers", t.id, { void: 1 }); log(c.user, "void", "transfer", t.id); broadcast("money"); return {}; });
   on("GET", "/api/report/:month", "mgmt", (c) => money.report(V.month(c.p.month, "month")));
@@ -341,7 +343,7 @@ export function makeApi({ db, auth, money, notes, jobs, leads, broadcast, public
     S("agency_ar", 60); S("agency_en", 60); S("address", 200); S("instagram", 100); S("work_examples", 2000); if ("phone" in b) o.phone = V.phone(b.phone, "الهاتف / Phone"); if ("email" in b) o.email = V.email(b.email, "الإيميل / Email");
     if ("hour_rate" in b) o.hour_rate = V.cents(b.hour_rate, "أجر الساعة / Hourly pay"); if ("fixed_month" in b) o.fixed_month = V.cents(b.fixed_month, "المصاريف الثابتة / Fixed costs");
     for (const [k, lo, hi] of [["reels_month", 1, 1000], ["margin", 0, 1000], ["rounds", 0, 20], ["valid_days", 1, 365], ["due_days", 0, 365], ["check_every", 15, 480], ["check_wait", 2, 60], ["edit_pct", 0, 300], ["before", 5, 240], ["after", 0, 240]]) if (k in b) o[k] = V.int(b[k], k, { min: lo, max: hi });
-    if ("syp_rate" in b) o.syp_rate = V.num(b.syp_rate, "سعر الصرف / Exchange rate", { max: 1e7 }); if ("morning" in b) o.morning = V.time(b.morning, "وقت الصباح / Morning time");
+    if ("syp_rate" in b) { const x = V.num(b.syp_rate, "سعر الصرف / Exchange rate", { max: 1e7 }); if (x !== db.settings().syp_rate) money.typeRate(x); } if ("morning" in b) o.morning = V.time(b.morning, "وقت الصباح / Morning time");
     if ("off_days" in b) { if (!Array.isArray(b.off_days) || b.off_days.length > 6) throw bad("أيام العطلة غير صحيحة", "Days off are not valid"); o.off_days = [...new Set(b.off_days.map((x) => V.int(x, "day", { max: 6 })))]; }
     if ("levels" in b) o.levels = Object.fromEntries(Object.keys(DEFAULTS.levels).map((k) => [k, { shoot: V.num((b.levels[k] || {}).shoot, "ساعات التصوير / Shooting hours", { max: 200 }), edit: V.num((b.levels[k] || {}).edit, "ساعات المونتاج / Editing hours", { max: 200 }) }]));
     for (const [k, v] of Object.entries(o)) db.setKv(k, v); log(c.user, "edit", "settings", null, Object.keys(o).join(", ")); broadcast("settings"); return db.settings();
