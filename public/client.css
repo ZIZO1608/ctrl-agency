@@ -1,0 +1,4 @@
+body.cl{display:block;overflow:auto;height:auto;font-size:16px}html{height:auto}
+#p{max-width:520px;margin:auto;padding:24px 16px 60px}#p .hd1{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px}#p .logo{padding:0}
+#p h1{font-size:20px;margin-bottom:4px}#p h2{font-size:17px}#p section{margin-top:38px}.item{border-top:1px solid var(--line);padding:22px 0}.item img,.item video{width:100%;border-radius:8px;display:block;margin-top:10px;background:var(--hover);max-height:80vh;object-fit:contain}.item .btn,.big .btn{min-height:48px;font-size:16px}
+.rate{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.rate .seg{margin:0;flex:none}.rate .seg button{min-width:42px;min-height:44px;padding:0}

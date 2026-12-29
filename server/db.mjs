@@ -1,0 +1,155 @@
+/* One SQLite file in DATA_DIR. Money is whole cents. The schema only ever moves forward through MIGRATIONS. */
+import { DatabaseSync } from "node:sqlite";
+import fs from "node:fs";
+import path from "node:path";
+import { iso, token } from "./util.mjs";
+
+const MIGRATIONS = [`
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+CREATE TABLE counters (name TEXT PRIMARY KEY, last INTEGER NOT NULL) STRICT;
+CREATE TABLE users (
+  id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, name_ar TEXT NOT NULL, name_en TEXT NOT NULL,
+  level TEXT NOT NULL CHECK (level IN ('admin','manager','employee')),
+  jobs TEXT NOT NULL DEFAULT '[]', pass TEXT NOT NULL, must_change INTEGER NOT NULL DEFAULT 0, lang TEXT NOT NULL DEFAULT 'ar' CHECK (lang IN ('ar','en')),
+  active INTEGER NOT NULL DEFAULT 1, salary INTEGER NOT NULL DEFAULT 0, rate_post INTEGER NOT NULL DEFAULT 0, rate_reel INTEGER NOT NULL DEFAULT 0, rate_shoot INTEGER NOT NULL DEFAULT 0,
+  phone TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL) STRICT;
+CREATE TABLE sessions (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE TABLE push_subs (endpoint TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX push_user ON push_subs(user_id);
+CREATE TABLE notifications (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX notif_user ON notifications(user_id, id);
+CREATE TABLE sent_reminders (key TEXT PRIMARY KEY, at TEXT NOT NULL) STRICT;
+CREATE TABLE activity (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), who TEXT NOT NULL, action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER, detail TEXT NOT NULL DEFAULT '', at TEXT NOT NULL) STRICT;
+CREATE INDEX activity_entity ON activity(entity, entity_id);
+CREATE TABLE errors (id INTEGER PRIMARY KEY, source TEXT NOT NULL, message TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', at TEXT NOT NULL) STRICT;
+
+CREATE TABLE packages (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL, posts INTEGER NOT NULL DEFAULT 0, reels INTEGER NOT NULL DEFAULT 0, stories INTEGER NOT NULL DEFAULT 0, shoots INTEGER NOT NULL DEFAULT 0, details TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE services (id INTEGER PRIMARY KEY, name_ar TEXT NOT NULL, name_en TEXT NOT NULL, price INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1) STRICT;
+CREATE TABLE print_items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, unit TEXT NOT NULL, cost INTEGER NOT NULL, design INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1) STRICT;
+
+CREATE TABLE clients (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', instagram TEXT NOT NULL DEFAULT '',
+  package_id INTEGER REFERENCES packages(id), fee INTEGER NOT NULL DEFAULT 0, posts INTEGER NOT NULL DEFAULT 0, reels INTEGER NOT NULL DEFAULT 0, stories INTEGER NOT NULL DEFAULT 0, shoots INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, lang TEXT NOT NULL DEFAULT 'ar' CHECK (lang IN ('ar','en')), portal TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL) STRICT;
+CREATE TABLE folders (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id), name TEXT NOT NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX folders_client ON folders(client_id);
+CREATE TABLE refs (id INTEGER PRIMARY KEY, folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE, url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', user_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
+CREATE INDEX refs_folder ON refs(folder_id);
+
+CREATE TABLE shoots (
+  id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id), title TEXT NOT NULL, date TEXT NOT NULL, start TEXT NOT NULL, end TEXT NOT NULL, leave_at TEXT, place TEXT NOT NULL DEFAULT '', map TEXT NOT NULL DEFAULT '',
+  shots TEXT NOT NULL DEFAULT '', reels INTEGER NOT NULL DEFAULT 0, editor_id INTEGER REFERENCES users(id), status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','done','cancelled')), created_at TEXT NOT NULL, CHECK (end > start)) STRICT;
+CREATE INDEX shoots_date ON shoots(date);
+CREATE TABLE shoot_crew (shoot_id INTEGER NOT NULL REFERENCES shoots(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY (shoot_id, user_id)) STRICT;
+
+CREATE TABLE proposals (
+  id INTEGER PRIMARY KEY, number TEXT UNIQUE, client_id INTEGER REFERENCES clients(id), to_name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT 'ar', need TEXT NOT NULL DEFAULT '', idea TEXT NOT NULL DEFAULT '', work TEXT NOT NULL DEFAULT '',
+  discount INTEGER NOT NULL DEFAULT 0 CHECK (discount >= 0), total INTEGER NOT NULL DEFAULT 0, valid_until TEXT NOT NULL, monthly INTEGER NOT NULL DEFAULT 0, package_id INTEGER REFERENCES packages(id),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','accepted','rejected')), client_ok_at TEXT, invoice_id INTEGER REFERENCES invoices(id), token TEXT NOT NULL UNIQUE, user_id INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
+CREATE TABLE proposal_lines (id INTEGER PRIMARY KEY, proposal_id INTEGER NOT NULL REFERENCES proposals(id) ON DELETE CASCADE, pos INTEGER NOT NULL, descr TEXT NOT NULL, qty INTEGER NOT NULL CHECK (qty > 0), price INTEGER NOT NULL CHECK (price >= 0), kind TEXT NOT NULL DEFAULT 'other') STRICT;
+CREATE INDEX pl_prop ON proposal_lines(proposal_id);
+
+CREATE TABLE tasks (
+  id INTEGER PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('post','reel','story','design','print','other')), client_id INTEGER REFERENCES clients(id), assignee_id INTEGER NOT NULL REFERENCES users(id),
+  stage INTEGER NOT NULL DEFAULT 0 CHECK (stage BETWEEN 0 AND 4), due TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', caption TEXT NOT NULL DEFAULT '', ref_url TEXT NOT NULL DEFAULT '', work_url TEXT NOT NULL DEFAULT '',
+  revisions INTEGER NOT NULL DEFAULT 0, client_changes INTEGER NOT NULL DEFAULT 0, shoot_id INTEGER REFERENCES shoots(id), in_package INTEGER NOT NULL DEFAULT 1, approved_via TEXT, done_at TEXT, deleted INTEGER NOT NULL DEFAULT 0, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
+CREATE INDEX tasks_client ON tasks(client_id); CREATE INDEX tasks_assignee ON tasks(assignee_id, stage); CREATE INDEX tasks_due ON tasks(due);
+CREATE TABLE comments (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, user_id INTEGER REFERENCES users(id), who TEXT NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL) STRICT;
+CREATE INDEX comments_task ON comments(task_id);
+CREATE TABLE files (id INTEGER PRIMARY KEY, task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, path TEXT NOT NULL UNIQUE, user_id INTEGER REFERENCES users(id), at TEXT NOT NULL) STRICT;
+CREATE INDEX files_task ON files(task_id); CREATE INDEX files_msg ON files(message_id);
+CREATE TABLE plan_items (id INTEGER PRIMARY KEY, month TEXT NOT NULL, client_id INTEGER NOT NULL REFERENCES clients(id), kind TEXT NOT NULL CHECK (kind IN ('post','reel')), title TEXT NOT NULL, idea TEXT NOT NULL DEFAULT '', date TEXT NOT NULL, assignee_id INTEGER REFERENCES users(id), task_id INTEGER REFERENCES tasks(id), created_at TEXT NOT NULL) STRICT;
+CREATE INDEX plan_month ON plan_items(month);
+CREATE TABLE ratings (id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id), month TEXT NOT NULL, scores TEXT NOT NULL, comment TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, UNIQUE (client_id, month)) STRICT;
+
+CREATE TABLE invoices (
+  id INTEGER PRIMARY KEY, number TEXT UNIQUE, client_id INTEGER NOT NULL REFERENCES clients(id), status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','issued','void')), month TEXT,
+  discount INTEGER NOT NULL DEFAULT 0 CHECK (discount >= 0), total INTEGER NOT NULL DEFAULT 0 CHECK (total >= 0), due TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', issued_on TEXT, void_reason TEXT, token TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL,
+  CHECK ((status = 'draft') = (number IS NULL))) STRICT;
+CREATE INDEX inv_client ON invoices(client_id);
+CREATE UNIQUE INDEX inv_month ON invoices(client_id, month) WHERE month IS NOT NULL AND status <> 'void';
+CREATE TABLE invoice_lines (id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE, pos INTEGER NOT NULL, descr TEXT NOT NULL, qty INTEGER NOT NULL CHECK (qty > 0), price INTEGER NOT NULL CHECK (price >= 0)) STRICT;
+CREATE INDEX il_inv ON invoice_lines(invoice_id);
+CREATE TABLE payments (
+  id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, client_id INTEGER NOT NULL REFERENCES clients(id), usd INTEGER NOT NULL CHECK (usd > 0), currency TEXT NOT NULL CHECK (currency IN ('USD','SYP')), amount INTEGER NOT NULL CHECK (amount > 0), rate REAL NOT NULL CHECK (rate > 0),
+  holder_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', void INTEGER NOT NULL DEFAULT 0, void_reason TEXT, token TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
+CREATE INDEX pay_client ON payments(client_id);
+CREATE TABLE allocations (id INTEGER PRIMARY KEY, payment_id INTEGER NOT NULL REFERENCES payments(id), invoice_id INTEGER NOT NULL REFERENCES invoices(id), usd INTEGER NOT NULL CHECK (usd > 0)) STRICT;
+CREATE INDEX al_pay ON allocations(payment_id); CREATE INDEX al_inv ON allocations(invoice_id);
+CREATE TABLE expenses (
+  id INTEGER PRIMARY KEY, date TEXT NOT NULL, category TEXT NOT NULL CHECK (category IN ('transport','subscriptions','equipment','print','rent','ads','salary','other','draw')), usd INTEGER NOT NULL CHECK (usd > 0), currency TEXT NOT NULL CHECK (currency IN ('USD','SYP')), amount INTEGER NOT NULL CHECK (amount > 0), rate REAL NOT NULL CHECK (rate > 0),
+  client_id INTEGER REFERENCES clients(id), payee_id INTEGER REFERENCES users(id), holder_id INTEGER NOT NULL REFERENCES users(id), note TEXT NOT NULL DEFAULT '', void INTEGER NOT NULL DEFAULT 0, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
+CREATE INDEX exp_date ON expenses(date);
+CREATE TABLE transfers (id INTEGER PRIMARY KEY, date TEXT NOT NULL, from_id INTEGER NOT NULL REFERENCES users(id), to_id INTEGER NOT NULL REFERENCES users(id), usd INTEGER NOT NULL CHECK (usd > 0), currency TEXT NOT NULL CHECK (currency IN ('USD','SYP')), amount INTEGER NOT NULL CHECK (amount > 0), rate REAL NOT NULL, note TEXT NOT NULL DEFAULT '', void INTEGER NOT NULL DEFAULT 0, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, CHECK (from_id <> to_id)) STRICT;
+
+CREATE TABLE time_entries (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), task_id INTEGER NOT NULL REFERENCES tasks(id), start INTEGER NOT NULL, end INTEGER, day TEXT NOT NULL,
+  asked INTEGER, seen INTEGER NOT NULL, auto INTEGER NOT NULL DEFAULT 0, void INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', CHECK (end IS NULL OR end >= start)) STRICT;
+CREATE UNIQUE INDEX time_running ON time_entries(user_id) WHERE end IS NULL;   -- one running timer per person, kept by the database itself
+CREATE INDEX time_task ON time_entries(task_id); CREATE INDEX time_day ON time_entries(day, user_id);
+CREATE TABLE charges (
+  id INTEGER PRIMARY KEY, client_id INTEGER NOT NULL REFERENCES clients(id), task_id INTEGER REFERENCES tasks(id), kind TEXT NOT NULL CHECK (kind IN ('extra','edit','other')), descr TEXT NOT NULL, usd INTEGER NOT NULL CHECK (usd >= 0),
+  status TEXT NOT NULL DEFAULT 'suggested' CHECK (status IN ('suggested','approved','dismissed')), invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX charges_client ON charges(client_id, status);
+CREATE TABLE report_notes (client_id INTEGER NOT NULL REFERENCES clients(id), month TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', followers INTEGER, reach INTEGER, engagement INTEGER, PRIMARY KEY (client_id, month)) STRICT;
+
+CREATE TABLE channels (id INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL CHECK (kind IN ('news','team','direct')), closed INTEGER NOT NULL DEFAULT 0, pair TEXT UNIQUE, created_at TEXT NOT NULL) STRICT;
+CREATE TABLE channel_members (channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY (channel_id, user_id)) STRICT;
+CREATE TABLE messages (id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL REFERENCES channels(id), user_id INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL DEFAULT '', reply_id INTEGER REFERENCES messages(id), task_id INTEGER REFERENCES tasks(id), pinned INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL) STRICT;
+CREATE INDEX messages_channel ON messages(channel_id, id);
+CREATE TABLE reactions (message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), emoji TEXT NOT NULL, PRIMARY KEY (message_id, user_id, emoji)) STRICT;
+CREATE TABLE channel_reads (channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), last_id INTEGER NOT NULL, muted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (channel_id, user_id)) STRICT;
+
+CREATE TABLE shoutouts (id INTEGER PRIMARY KEY, from_id INTEGER NOT NULL REFERENCES users(id), to_id INTEGER NOT NULL REFERENCES users(id), icon TEXT NOT NULL, body TEXT NOT NULL, day TEXT NOT NULL, at TEXT NOT NULL, CHECK (from_id <> to_id)) STRICT;
+CREATE INDEX shout_day ON shoutouts(day);
+CREATE TABLE awards (month TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), note TEXT NOT NULL DEFAULT '', by_id INTEGER REFERENCES users(id), at TEXT NOT NULL) STRICT;
+
+CREATE TABLE leads (
+  id INTEGER PRIMARY KEY, place TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', website TEXT NOT NULL DEFAULT '', social TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', map TEXT NOT NULL DEFAULT '',
+  site TEXT NOT NULL DEFAULT '', score INTEGER, why TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT 'ar', subject TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '', offer TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','contacted','replied','meeting','proposal','won','lost','skipped')), via TEXT, contacted_at TEXT, follow_on TEXT, client_id INTEGER REFERENCES clients(id), created_at TEXT NOT NULL) STRICT;
+CREATE INDEX leads_status ON leads(status);
+CREATE TABLE lead_searches (id INTEGER PRIMARY KEY, what TEXT NOT NULL, place TEXT NOT NULL, found INTEGER NOT NULL, added INTEGER NOT NULL, date TEXT NOT NULL) STRICT;
+`];
+
+export const DEFAULTS = {
+  agency_ar: "كنترول", agency_en: "CTRL", phone: "", email: "", address: "حلب، سوريا", instagram: "",
+  hour_rate: 500, fixed_month: 0, reels_month: 30, margin: 50, syp_rate: 0, rounds: 2, valid_days: 14, due_days: 7,
+  morning: "08:30", before: 30, after: 30, off_days: [5], check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: ""
+};
+
+export function openDb(dir){
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(path.join(dir, "ctrl.db"));
+  db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL;");
+  const cache = new Map();
+  const q = (sql) => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); cache.set(sql, s); } return s; };
+  const all = (sql, ...a) => q(sql).all(...a), one = (sql, ...a) => q(sql).get(...a), run = (sql, ...a) => q(sql).run(...a);
+  let depth = 0;
+  const tx = (fn) => {
+    if (depth) return fn();                       // already inside a transaction: join it
+    db.exec("BEGIN IMMEDIATE"); depth = 1;
+    try { const r = fn(); if (r instanceof Promise) throw new Error("tx must be synchronous"); db.exec("COMMIT"); return r; }
+    catch (e) { db.exec("ROLLBACK"); throw e; } finally { depth = 0; }
+  };
+  const insert = (t, row) => { const k = Object.keys(row); return Number(run(`INSERT INTO ${t} (${k.join(",")}) VALUES (${k.map(() => "?").join(",")})`, ...Object.values(row)).lastInsertRowid); };
+  const update = (t, id, row) => { const k = Object.keys(row); if (k.length) run(`UPDATE ${t} SET ${k.map((x) => x + "=?").join(",")} WHERE id=?`, ...Object.values(row), id); };
+
+  const v = Number(one("PRAGMA user_version").user_version);
+  for (let i = v; i < MIGRATIONS.length; i++) tx(() => { db.exec(MIGRATIONS[i]); db.exec(`PRAGMA user_version=${i + 1}`); if (i === 0) seed(); });
+
+  function seed(){
+    insert("channels", { name: "إعلانات", kind: "news", created_at: iso() }); insert("channels", { name: "الفريق", kind: "team", created_at: iso() });
+    // names only. The agency's real prices are typed or loaded in Settings and live in the database, never in the code
+    for (const x of [["ريل", "Reel"], ["بوست", "Social media post"]]) insert("services", { name_ar: x[0], name_en: x[1], price: 0 });
+  }
+  const settings = () => { const o = structuredClone(DEFAULTS); for (const r of all("SELECT key,value FROM settings")) if (r.key in DEFAULTS) o[r.key] = JSON.parse(r.value); return o; };
+  const setKv = (k, val) => run("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", k, JSON.stringify(val));
+  const getKv = (k) => { const r = one("SELECT value FROM settings WHERE key=?", k); return r ? JSON.parse(r.value) : null; };
+  const log = (u, action, entity, id = null, detail = "") => insert("activity", { user_id: u ? u.id : null, who: u ? u.name_en : "client", action, entity, entity_id: id, detail: String(detail).slice(0, 500), at: iso() });
+  const error = (source, e) => { try { insert("errors", { source: String(source).slice(0, 200), message: String((e && e.message) || e).slice(0, 500), detail: String((e && e.stack) || "").slice(0, 3000), at: iso() }); run("DELETE FROM errors WHERE id < (SELECT MAX(id) FROM errors) - 1000"); } catch (x) { console.error(x); } };
+  const next = (name) => Number(one("INSERT INTO counters(name,last) VALUES(?,1) ON CONFLICT(name) DO UPDATE SET last=last+1 RETURNING last", name).last);
+  const newClientToken = () => token(18);
+  return { raw: db, dir, q, all, one, run, tx, insert, update, settings, setKv, getKv, log, error, next, newClientToken, close: () => { cache.clear(); db.close(); } };
+}

@@ -1,0 +1,48 @@
+/* Runs once a minute on the agency's clock. Each reminder has a key, so it goes out once even after a restart. */
+import fs from "node:fs";
+import path from "node:path";
+import { local, addDays, addMonths, mins, iso } from "./util.mjs";
+
+export function makeJobs(db, { notify, mgmt }, money, broadcast){
+  // marked and sent together: if the work fails, the mark is undone and it is tried again on the next round
+  const once = (key, fn) => { if (db.one("SELECT 1 FROM sent_reminders WHERE key=?", key)) return; try { db.tx(() => { db.run("INSERT INTO sent_reminders(key,at) VALUES(?,?)", key, iso()); fn(); }); } catch (e) { db.error(`reminder ${key}`, e); } };
+  function backup(name = `ctrl-${local().date}.db`){
+    const dir = path.join(db.dir, "backups"); fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, name), tmp = file + ".tmp"; fs.rmSync(tmp, { force: true });
+    db.run("VACUUM INTO ?", tmp); fs.renameSync(tmp, file);
+    for (const f of fs.readdirSync(dir).filter((x) => /^ctrl-\d{4}-\d\d-\d\d\.db$/.test(x)).sort().slice(0, -14)) fs.rmSync(path.join(dir, f));
+    return file;
+  }
+  const api = {};
+  let backedUp = "";
+  function tick(now = new Date()){
+    if (api.team) api.team.check(now.getTime());
+    const s = db.settings(), t = local(now), m = mins(t.time), open = mins(s.morning);
+    const crew = (id) => db.all("SELECT user_id FROM shoot_crew WHERE shoot_id=?", id).map((x) => x.user_id);
+    if (m >= open && m < open + 180) for (const u of db.all("SELECT id FROM users WHERE active=1")) once(`day:${t.date}:${u.id}`, () => {
+      const sh = db.all("SELECT s.*, c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, t.date);
+      const n = db.one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND assignee_id=? AND stage<2 AND due<=?", u.id, t.date).n;
+      if (!sh.length && !n) return;
+      const list = sh.map((x) => `${x.start} ${x.client}`).join(" · ");
+      notify([u.id], { ar: ["برنامج اليوم", [list && `تصوير: ${list}`, n && `مهام اليوم: ${n}`].filter(Boolean).join("\n")], en: ["Your day", [list && `Shoots: ${list}`, n && `Tasks for today: ${n}`].filter(Boolean).join("\n")] }, "#/today", "day");
+    });
+    for (const x of db.all("SELECT s.*, c.name client FROM shoots s JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date=?", t.date)) {
+      const a = mins(x.leave_at || x.start), b = mins(x.end);
+      if (m >= a - s.before && m < a) once(`before:${x.id}:${x.date}:${x.leave_at || x.start}`, () => notify(crew(x.id), { ar: [`تصوير ${x.client} الساعة ${x.start}`, [x.leave_at && `الانطلاق ${x.leave_at}`, x.place].filter(Boolean).join("، ")], en: [`${x.client} shoot at ${x.start}`, [x.leave_at && `Leave at ${x.leave_at}`, x.place].filter(Boolean).join(", ")] }, `#/shoot/${x.id}`, `shoot${x.id}`));
+      if (m >= b + s.after) once(`after:${x.id}:${x.date}:${x.end}`, () => notify(crew(x.id), { ar: [`هل تم تصوير ${x.client}؟`, "افتح وأجب بنعم أو تأجّل"], en: [`Did the ${x.client} shoot happen?`, "Open and answer yes or postponed"] }, `#/shoot/${x.id}`, `shoot${x.id}`));
+    }
+    if (m >= open) {
+      // a shoot that ended too late for "after" on its own day is asked about the next morning
+      for (const x of db.all("SELECT s.*, c.name client FROM shoots s JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date<? AND s.date>=?", t.date, addDays(t.date, -7))) if (!db.one("SELECT 1 FROM sent_reminders WHERE key=?", `after:${x.id}:${x.date}:${x.end}`)) once(`after:${x.id}:${x.date}:${x.end}`, () => notify(crew(x.id), { ar: [`هل تم تصوير ${x.client}؟`, x.date], en: [`Did the ${x.client} shoot happen?`, x.date] }, `#/shoot/${x.id}`));
+      once(`invoices:${t.month}`, () => { const n = money.monthly(t.month); if (n) notify(mgmt(), { ar: ["فواتير الشهر جاهزة للموافقة", `${n} مسودة`], en: ["This month's invoices are ready to approve", `${n} drafts`] }, "#/money/invoices"); });
+      if (Number(t.date.slice(8)) >= 25) once(`plan:${addMonths(t.month, 1)}`, () => { if (!db.one("SELECT 1 FROM plan_items WHERE month=?", addMonths(t.month, 1))) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["حان وقت خطة الشهر القادم", "أنشئ المسودة من التقويم"], en: ["Time to plan next month", "Make the draft from the calendar"] }, "#/plan"); });
+      if (Number(t.date.slice(8)) <= 7) once(`award:${addMonths(t.month, -1)}`, () => { const m = addMonths(t.month, -1); if (!db.one("SELECT 1 FROM awards WHERE month=?", m) && db.one("SELECT 1 FROM tasks WHERE stage=4 AND substr(done_at,1,7)=?", m)) notify(mgmt(), { ar: ["اختاروا موظف الشهر", m], en: ["Choose the employee of the month", m] }, `#/team/${m}`); });
+      once(`late:${t.date}`, () => { const l = money.invoices("i.status='issued' AND i.due<?", t.date).filter((i) => i.open > 0 && [1, 7, 14, 30].includes(Math.round((Date.parse(t.date) - Date.parse(i.due)) / 864e5))); if (l.length) notify(mgmt(), { ar: ["فواتير متأخرة", l.map((i) => i.client).join("، ")], en: ["Late invoices", l.map((i) => i.client).join(", ")] }, "#/money/invoices"); });
+      once(`follow:${t.date}`, () => { const n = db.one("SELECT COUNT(*) n FROM leads WHERE status='contacted' AND follow_on<=?", t.date).n; if (n) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["متابعة زبائن جدد", `${n} بانتظار رسالة متابعة`], en: ["Follow up with leads", `${n} to follow up`] }, "#/leads"); });
+    }
+    if (backedUp !== t.date) { backedUp = t.date; if (!fs.existsSync(path.join(db.dir, "backups", `ctrl-${t.date}.db`))) try { backup(`ctrl-${t.date}.db`); } catch (e) { db.error("backup", e); } }
+    db.run("DELETE FROM sent_reminders WHERE at<? AND key NOT LIKE 'invoices:%' AND key NOT LIKE 'plan:%'", new Date(now.getTime() - 60 * 864e5).toISOString());
+  }
+  let timer;
+  return Object.assign(api, { tick, backup, start(){ const go = () => { try { tick(); } catch (e) { db.error("reminders", e); } }; go(); timer = setInterval(go, 30000); }, stop(){ clearInterval(timer); } });
+}

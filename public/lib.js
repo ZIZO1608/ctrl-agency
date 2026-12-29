@@ -1,0 +1,119 @@
+/* Shared pieces of every screen: language, dates, money, forms, dialogs and calls to the server. */
+import { icon } from "/icons.js";
+export { icon };
+export const S = { boot: null, lang: localStorage.getItem("lang") === "en" ? "en" : "ar", old: "", dirty: false };
+export const $ = (id) => document.getElementById(id);
+export const L = (ar, en) => (S.lang === "ar" ? ar : en);
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const boss = () => S.boot && S.boot.user.level !== "employee";
+export const dev = () => S.boot && S.boot.user.level === "manager";
+export const two = (s) => { const p = String(s || "").split("|"); return p.length > 1 ? p[S.lang === "ar" ? 0 : 1] : p[0]; };
+
+/* ---- server ---- */
+export class Oops extends Error { constructor(m, code, status) { super(m); this.code = code; this.status = status; } }
+const offline = () => new Oops(L("لا يوجد اتصال بالإنترنت. لم يُحفظ شيء، جرّب مرة ثانية.", "No internet. Nothing was saved, try again."), "offline", 0);
+export const hooks = { login() {}, net() {} };
+async function read(r) {
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  if (r.status === 401 && j.error === "login") { hooks.login(); throw new Oops(L("سجّل الدخول من جديد", "Log in again"), "login", 401); }
+  throw new Oops(two(j.error) || L("حدث خطأ", "Something went wrong"), j.code, r.status);
+}
+export async function api(method, url, body) {
+  let r;
+  try { r = await fetch("/api" + url, { method, headers: method === "GET" ? {} : { "x-ctrl": "1", "Content-Type": "application/json" }, body: method === "GET" ? undefined : JSON.stringify(body || {}) }); }
+  catch { if (method === "GET") hooks.net(false); throw method === "GET" ? new Oops(L("لا يوجد اتصال بالإنترنت", "No internet connection"), "offline", 0) : offline(); }
+  if (method === "GET") hooks.net(!r.headers.get("x-old"), r.headers.get("x-saved"));
+  return read(r);
+}
+export const get = (u) => api("GET", u), post = (u, b) => api("POST", u, b), put = (u, b) => api("PUT", u, b), del = (u) => api("DELETE", u);
+export function upload(url, file, onPart, name = file.name || "file", type = file.type) {
+  return new Promise((ok, no) => {
+    const x = new XMLHttpRequest(); x.open("POST", "/api" + url); x.setRequestHeader("x-ctrl", "1"); x.setRequestHeader("x-name", encodeURIComponent(name)); x.setRequestHeader("Content-Type", type || "application/octet-stream");
+    x.upload.onprogress = (e) => { if (e.lengthComputable && onPart) onPart(e.loaded / e.total); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch {} if (x.status === 401) hooks.login(); x.status < 300 ? ok(j) : no(new Oops(two(j.error) || L("لم يُرفع الملف", "The file wasn't uploaded"), j.code, x.status)); };
+    x.onerror = () => no(offline()); x.send(file);
+  });
+}
+
+/* ---- dates and numbers ---- */
+const loc = () => (S.lang === "ar" ? "ar-SY-u-nu-latn" : "en-GB");
+export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Damascus" });
+export const addDays = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+export const addMonths = (m, n) => { const x = new Date(m + "-15T12:00:00Z"); x.setUTCMonth(x.getUTCMonth() + n); return x.toISOString().slice(0, 7); };
+export const wd = (d) => new Date(d + "T12:00:00Z").getUTCDay();
+export const fmt = (d, o) => new Date(d + "T12:00:00Z").toLocaleDateString(loc(), { timeZone: "UTC", ...o });
+export const day = (d) => {
+  if (!d) return ""; const n = Math.round((Date.parse(d) - Date.parse(today())) / 864e5);
+  if (n === 0) return L("اليوم", "Today"); if (n === 1) return L("غداً", "Tomorrow"); if (n === -1) return L("أمس", "Yesterday");
+  if (n > 1 && n < 7) return fmt(d, { weekday: "long" });
+  return fmt(d, { day: "numeric", month: "short", ...(d.slice(0, 4) !== today().slice(0, 4) ? { year: "numeric" } : {}) });
+};
+export const month = (m) => fmt(m + "-15", { month: "long", year: "numeric" });
+export const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Damascus" });
+export const stamp = (t) => { const d = new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Damascus" }); return `${d === today() ? "" : day(d) + " "}<bdi>${clock(t)}</bdi>`; };
+export const usd = (c) => (c < 0 ? "-$" : "$") + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+export const m$ = (c) => `<bdi>${usd(c)}</bdi>`;
+export const cash = (cur, a) => `<bdi>${cur === "USD" ? usd(a) : (a / 100).toLocaleString("en-US")}</bdi>${cur === "USD" ? "" : " " + L("ل.س", "SYP")}`;
+export const hrs = (h) => { const m = Math.round(h * 60); return `<bdi dir="ltr">${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}</bdi>`; };
+
+/* ---- names ---- */
+export const KIND = () => ({ post: L("بوست", "Post"), reel: L("ريل", "Reel"), story: L("ستوري", "Story"), design: L("تصميم", "Design"), print: L("مطبوعات", "Print"), other: L("عمل آخر", "Other") });
+export const STAGE = () => [L("ريفرنس", "Reference"), L("قيد العمل", "In progress"), L("مراجعة", "Review"), L("عند الزبون", "With client"), L("منتهي", "Done")];
+export const JOB = () => ({ photographer: L("تصوير", "Photography"), editor: L("مونتاج", "Editing"), designer: L("تصميم", "Design"), social: L("سوشال ميديا", "Social media") });
+export const user = (i) => { const u = S.boot.users.find((x) => x.id === i); return u ? u.name[S.lang] : ""; };
+export const clientOf = (i) => S.boot.clients.find((x) => x.id === i);
+export const people = () => S.boot.users.filter((u) => u.active);
+
+/* ---- building blocks ---- */
+export const btn = (a, v, x, c = "", ex = "") => `<button type="button" class="btn ${c}" data-a="${a}" data-v="${esc(v)}" ${ex}>${x}</button>`;
+export const ib = (a, v, ic, label, c = "") => `<button type="button" class="ic ${c}" data-a="${a}" data-v="${esc(v)}" aria-label="${esc(label)}" title="${esc(label)}">${icon(ic)}</button>`;
+export const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+export const none = (t) => `<li class="r mute">${t}</li>`;
+export const list = (rows, empty) => `<ul class="list">${rows.length ? rows.join("") : none(empty)}</ul>`;
+export const opts = (a, v) => a.map(([k, x]) => `<option value="${esc(k)}"${String(k) === String(v ?? "") ? " selected" : ""}>${esc(x)}</option>`).join("");
+let nid = 0;
+export function fld(name, label, { v = "", type = "text", req = false, hint = "", ex = "", rows = 0, options = null, blank = null } = {}) {
+  const id = `f${++nid}`, at = `id="${id}" name="${name}" ${req ? "required" : ""} ${hint ? `aria-describedby="${id}h"` : ""} ${ex}`;
+  const num = type === "money" || type === "num";
+  const input = options ? `<select ${at}>${blank === null ? "" : `<option value="">${esc(blank)}</option>`}${opts(options, v)}</select>`
+    : rows ? `<textarea ${at} rows="${rows}">${esc(v)}</textarea>`
+      : `<input ${at} type="${num ? "number" : type}" ${num ? `inputmode="decimal" min="0" step="any"` : ""} ${["url", "email", "tel", "password"].includes(type) || name === "username" ? 'dir="ltr"' : ""} value="${esc(v ?? "")}">`;
+  return `<div class="fld"><label for="${id}">${label}${req || options ? "" : ""}</label>${input}${hint ? `<small id="${id}h">${hint}</small>` : ""}</div>`;
+}
+export const pair = (...x) => `<div class="pair">${x.join("")}</div>`;
+export const check = (name, label, on, value = "1") => `<label class="chk"><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}> <span>${label}</span></label>`;
+export const seg = (a, items, cur, label = "") => `<div class="seg" role="group" ${label ? `aria-label="${esc(label)}"` : ""}>${items.map(([v, x]) => `<button type="button" data-a="${a}" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${x}</button>`).join("")}</div>`;
+export const tabs = (base, items, cur) => `<nav class="tabs">${items.map(([v, x]) => `<a href="#/${base}/${v}" ${v === cur ? 'aria-current="page"' : ""}>${x}</a>`).join("")}</nav>`;
+export const monthNav = (base, m, ex = "") => `<div class="mnav"><a class="ic" href="#/${base}/${addMonths(m, -1)}" aria-label="${L("الشهر السابق", "Previous month")}">${icon("chevron-left", "flip")}</a><b>${month(m)}</b><a class="ic" href="#/${base}/${addMonths(m, 1)}" aria-label="${L("الشهر التالي", "Next month")}">${icon("chevron-right", "flip")}</a>${ex}</div>`;
+export const bar = (a, b) => `<div class="pg"><bdi dir="ltr">${b ? `${a}/${b}` : a}</bdi>${b ? `<i style="--w:${Math.min(100, (a / b) * 100)}%" class="${a > b ? "over" : ""}"></i>` : ""}</div>`;
+export const table = (heads, rows, empty) => rows.length ? `<div class="tw"><table><thead><tr>${heads.map((h) => (Array.isArray(h) ? `<th class="${h[1]}">${h[0]}</th>` : `<th>${h}</th>`)).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<p class="mute">${empty}</p>`;
+export const link = (url, t) => (/^https?:\/\//.test(url || "") ? `<a class="lk2" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${t || `<bdi>${esc(url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60))}</bdi>`} ${icon("external-link", "sm")}</a>` : "");
+export const wa = (phone, text) => { let p = String(phone || "").replace(/[^\d+]/g, ""); if (p.startsWith("+")) p = p.slice(1); else if (p.startsWith("00")) p = p.slice(2); else if (p.startsWith("09")) p = "963" + p.slice(1); return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
+export const site = () => (S.boot && S.boot.url) || location.origin;
+
+/* ---- messages and dialogs ---- */
+let tt; export const toast = (m) => { const t = $("toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 4000); };
+let lastFocus = null;
+export function dlg(title, html, { wide = false, tools = "" } = {}) {
+  const d = $("dlg"); if (!d.open) lastFocus = document.activeElement;
+  d.className = wide ? "wide" : ""; d.innerHTML = `<div class="hd"><h2 id="dt">${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
+  S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); d.scrollTop = 0;
+}
+export const closed = { fn: null };
+export function shut() { const d = $("dlg"); if (d.open) d.close(); d.innerHTML = ""; S.dirty = false; if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }
+export const form = (name, html, ok, more = "") => `<form data-f="${name}" novalidate>${html}<p class="err" role="alert" hidden></p><div class="acts"><button class="btn p">${ok}</button>${more}</div></form>`;
+/* yes/no question; with `reason` it also asks for a sentence and returns it */
+export function ask(text, ok, { reason = "", danger = false } = {}) {
+  return new Promise((done) => {
+    const d = $("ask"); d.innerHTML = `<form method="dialog"><h2 id="at">${text}</h2>${reason ? `<div class="fld"><label for="ar">${reason}</label><textarea id="ar" rows="2" maxlength="300" required></textarea></div>` : ""}<div class="acts"><button value="y" class="btn ${danger ? "danger" : "p"}">${ok}</button><button value="" class="btn" formnovalidate>${L("رجوع", "Back")}</button></div></form>`;
+    d.onclose = () => { const r = reason && $("ar") ? $("ar").value.trim() : true; const y = d.returnValue === "y"; d.innerHTML = ""; done(y ? r : false); };
+    d.returnValue = ""; d.showModal();
+  });
+}
+export async function copy(t) { try { await navigator.clipboard.writeText(t); toast(L("تم النسخ", "Copied")); } catch { await ask(`<bdi class="sel">${esc(t)}</bdi>`, L("تم", "Done")); } }
+
+/* ---- registry: pages add their buttons, forms and live fields here ---- */
+export const A = {}, F = {}, I = {}, P = {};
+export const go = (h) => { if (location.hash === h) dispatchEvent(new HashChangeEvent("hashchange")); else location.hash = h; };
+export const refresh = { page() {}, boot() {} };

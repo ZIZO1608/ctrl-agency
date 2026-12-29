@@ -1,0 +1,113 @@
+/* The web server: static files, the API, live updates (SSE) and uploads. No framework, one process, one data folder. */
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { openDb } from "./db.mjs";
+import { makeAuth } from "./auth.mjs";
+import { makeMoney } from "./money.mjs";
+import { makeNotify } from "./notify.mjs";
+import { makeJobs } from "./jobs.mjs";
+import { makeLeads } from "./leads.mjs";
+import { makeApi } from "./api.mjs";
+import { closePdf } from "./docs.mjs";
+import { fail, sha } from "./util.mjs";
+
+const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), "../public");
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+const CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 300) * 1048576;
+
+export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.startsWith("https:"), send, env } = {}){
+  const db = openDb(dir); fs.mkdirSync(path.join(dir, "files"), { recursive: true });
+  const live = new Set(), broadcast = (topic) => { for (const l of live) l.res.write(`data: ${topic}\n\n`); };
+  const auth = makeAuth(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env });
+  const routes = makeApi({ db, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team;
+  const COOKIE = secure ? "__Host-ctrl" : "ctrl", hits = new Map();
+  const setupOk = (c) => crypto.timingSafeEqual(Buffer.from(sha(String(c || "").trim())), Buffer.from(sha(setupCode)));
+  const beat = setInterval(() => { for (const l of live) { if (!auth.user(l.token)) { l.res.end(); live.delete(l); } else l.res.write(": keep\n\n"); } const now = Date.now(); for (const [k, v] of hits) if (now - v.t > 60e3) hits.delete(k); }, 25000); beat.unref();
+
+  const headers = (res) => { res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer"); res.setHeader("Content-Security-Policy", CSP); res.setHeader("X-Robots-Tag", "noindex, nofollow"); if (secure) res.setHeader("Strict-Transport-Security", "max-age=31536000"); };
+  const json = (res, code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json; charset=utf-8"); res.setHeader("Cache-Control", "no-store"); res.end(JSON.stringify(body)); };
+
+  async function body(req){
+    const max = 512 * 1024, chunks = []; let n = 0;
+    for await (const c of req) { n += c.length; if (n > max) throw fail(413, "الطلب كبير جداً|The request is too large"); chunks.push(c); }
+    if (!n) return {};
+    let b; try { b = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw fail(400, "طلب غير صالح|Not a valid request"); }
+    if (!b || typeof b !== "object" || Array.isArray(b)) throw fail(400, "طلب غير صالح|Not a valid request"); return b;
+  }
+  function sendFile(req, res, file, { type, name, inline = true, cache = "private, max-age=3600" }){
+    const st = fs.statSync(file, { throwIfNoEntry: false }); if (!st) throw fail(404, "الملف غير موجود|File not found");
+    res.setHeader("Content-Type", type); res.setHeader("Cache-Control", cache); res.setHeader("Accept-Ranges", "bytes");
+    res.setHeader("Content-Disposition", `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16))}`);
+    let start = 0, end = st.size - 1; const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
+    if (m && (m[1] || m[2])) { if (m[1]) { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); } else start = Math.max(0, st.size - Number(m[2])); if (start > end) { res.statusCode = 416; res.setHeader("Content-Range", `bytes */${st.size}`); return res.end(); } res.statusCode = 206; res.setHeader("Content-Range", `bytes ${start}-${end}/${st.size}`); }
+    res.setHeader("Content-Length", Math.max(0, end - start + 1)); if (req.method === "HEAD" || !st.size) return res.end();
+    fs.createReadStream(file, { start, end }).on("error", () => res.destroy()).pipe(res);
+  }
+  function save(req, rel){
+    return new Promise((ok, no) => {
+      const len = Number(req.headers["content-length"] || 0), big = () => fail(413, `الملف أكبر من ${MAX_UPLOAD / 1048576} ميغا|The file is larger than ${MAX_UPLOAD / 1048576} MB`);
+      if (len > MAX_UPLOAD) return no(big());
+      try { const s = fs.statfsSync(dir); if (s.bavail * s.bsize < Math.max(len, 0) + 500 * 1048576) return no(fail(507, "مساحة السيرفر ممتلئة تقريباً|The server is almost out of space")); } catch {}
+      const file = path.join(dir, "files", rel), out = fs.createWriteStream(file, { flags: "wx" }); let n = 0, done = false;
+      const stop = (e) => { if (done) return; done = true; out.destroy(); fs.rm(file, { force: true }, () => no(e)); };
+      req.on("data", (c) => { n += c.length; if (n > MAX_UPLOAD) { req.unpipe(out); req.resume(); stop(big()); } });
+      req.on("aborted", () => stop(fail(400, "انقطع الرفع|The upload was cut off"))); req.on("error", stop); out.on("error", stop);
+      out.on("finish", () => { if (done) return; if (!n) return stop(fail(400, "الملف فارغ|The file is empty")); done = true; ok(n); }); req.pipe(out);
+    });
+  }
+  const page = (req, res, f) => sendFile(req, res, path.join(PUB, f), { type: TYPES[path.extname(f)] || "application/octet-stream", name: path.basename(f), cache: f.startsWith("fonts/") || f.startsWith("fonts\\") ? "public, max-age=31536000, immutable" : "no-cache" });
+
+  async function handle(req, res){
+    headers(res);
+    const u = new URL(req.url, "http://x"), p = u.pathname, method = req.method;
+    if (p === "/healthz") { db.one("SELECT 1"); return json(res, 200, { ok: true }); }
+    const cookies = Object.fromEntries(String(req.headers.cookie || "").split(";").map((x) => { const i = x.indexOf("="); return [x.slice(0, i).trim(), x.slice(i + 1).trim()]; })), tk = cookies[COOKIE];
+    // Coolify's proxy adds the visitor's address at the end of this list
+    const ip = (process.env.TRUST_PROXY !== "0" && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || req.socket.remoteAddress || "";
+    const limit = (k, max) => { k += "|" + ip; const h = hits.get(k); if (!h || Date.now() - h.t > 60e3) hits.set(k, { t: Date.now(), n: 1 }); else if (++h.n > max) throw fail(429, "طلبات كثيرة، انتظر دقيقة|Too many requests, wait a minute"); };
+    if (p === "/api/events") {
+      if (!auth.user(tk)) return json(res, 401, { error: "login" });
+      res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" }); res.write("retry: 3000\n\n"); const l = { res, token: tk }; live.add(l); req.on("close", () => live.delete(l)); return;
+    }
+    if (p.startsWith("/api/") || p.startsWith("/d/")) {
+      const upload = method === "POST" && /^\/api\/(tasks\/\d+\/files|chat\/\d+\/files|voice)$/.test(p), want = upload ? "UPLOAD" : method === "HEAD" ? "GET" : method;
+      let m; const r = routes.find((x) => x.method === want && (m = x.re.exec(p))); if (!r) throw fail(404, "غير موجود|Not found");
+      // a page on another site can't add this header, so it can't act in your name
+      if (method !== "GET" && method !== "HEAD" && req.headers["x-ctrl"] !== "1") throw fail(403, "طلب مرفوض|Request refused");
+      const user = auth.user(tk);
+      if (r.level === "open") limit("open", 240); else { if (!user) return json(res, 401, { error: "login" }); if (user.must_change && !(p === "/api/me" && method === "PUT")) throw fail(403, "غيّر كلمة السر أولاً|Change your password first", "password"); if ((r.level === "mgmt" && user.level === "employee") || (r.level === "dev" && user.level !== "manager")) throw fail(403, "لا تملك صلاحية لهذا|You don't have access to this"); }
+      const c = { req, res, p: { ...m.groups }, q: Object.fromEntries(u.searchParams), b: !upload && method !== "GET" && method !== "HEAD" ? await body(req) : {}, user, token: tk, ip, setupOk, limit, save: (rel) => save(req, rel), sent: false,
+        setCookie: (v) => res.setHeader("Set-Cookie", `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}; Max-Age=${v ? auth.DAYS * 86400 : 0}`),
+        file(f){ c.sent = true; sendFile(req, res, path.join(dir, "files", f.path), { type: f.mime, name: f.name }); }, download(f, name){ c.sent = true; sendFile(req, res, f, { type: "application/octet-stream", name, inline: false, cache: "no-store" }); },
+        pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
+      const out = await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
+    }
+    if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
+    if (p === "/") return page(req, res, "index.html");
+    if (/^\/c\/[\w-]{10,60}$/.test(p)) return page(req, res, "client.html");
+    const f = path.normalize(decodeURIComponent(p)).replace(/^[/\\]+/, ""); if (f.includes("..") || f.includes("\0") || !TYPES[path.extname(f)] || !fs.existsSync(path.join(PUB, f))) throw fail(404, "غير موجود|Not found");
+    return page(req, res, f);
+  }
+  const server = http.createServer((req, res) => handle(req, res).catch((e) => {
+    if (e instanceof URIError) e = fail(400, "طلب غير صالح|Not a valid request");
+    if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p)\/)[\w-]+/, "$1…")}`, e); }
+    if (res.headersSent) return res.destroy();
+    if (e.status === 413) res.setHeader("Connection", "close");
+    json(res, e.expose ? e.status : 500, { error: e.expose ? e.message : "حدث خطأ وتم تسجيله|Something went wrong. It was recorded.", code: e.code });
+  }));
+  server.requestTimeout = 30 * 60e3; server.headersTimeout = 30e3;
+  return { server, db, jobs, money, leads, notes, auth, async close(){ clearInterval(beat); jobs.stop(); for (const l of live) l.res.end(); await new Promise((r) => { server.close(r); server.closeAllConnections(); }); await closePdf(); db.close(); } };
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const dir = path.resolve(process.env.DATA_DIR || "/data"), code = process.env.SETUP_CODE || crypto.randomBytes(6).toString("hex"), port = Number(process.env.PORT) || 3000;
+  const app = createApp({ dir, setupCode: code, publicUrl: String(process.env.PUBLIC_URL || "").replace(/\/+$/, "") });
+  app.server.listen(port, () => { console.log(`CTRL is running on port ${port}, data in ${dir}`); if (!app.db.one("SELECT 1 FROM users")) console.log(`First time: open the site and enter this setup code: ${process.env.SETUP_CODE ? "(the SETUP_CODE you set)" : code}`); });
+  app.jobs.start(); app.leads.readSites();
+  for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => app.close().then(() => process.exit(0)));
+  process.on("unhandledRejection", (e) => { console.error(e); app.db.error("server", e); });
+}

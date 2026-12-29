@@ -1,0 +1,72 @@
+import crypto from "node:crypto";
+export const TZ = process.env.APP_TZ || "Asia/Damascus";
+export const fail = (status, message, code) => Object.assign(new Error(message), { status, code, expose: true });
+// messages go to the screen, so each one carries both languages: "ar|en"
+export const bad = (ar, en) => fail(400, `${ar}|${en}`);
+export const iso = () => new Date().toISOString();
+export const token = (n = 24) => crypto.randomBytes(n).toString("base64url");
+export const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
+
+/* the agency's own clock: dates are stored as local YYYY-MM-DD and HH:MM */
+const partsFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+export function local(at = new Date()){
+  const p = Object.fromEntries(partsFmt.formatToParts(at).map((x) => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, month: `${p.year}-${p.month}` };
+}
+export const addDays = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+export const addMonths = (m, n) => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7); };
+export const monthDays = (m) => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); };
+export const weekday = (d) => new Date(d + "T12:00:00Z").getUTCDay();
+export const mins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+
+/* input checks: nothing from the browser reaches the database without one of these */
+const missing = (n) => bad(`الحقل "${n}" مطلوب`, `"${n}" is required`);
+const wrong = (n) => bad(`القيمة غير صحيحة: ${n}`, `Not valid: ${n}`);
+export const V = {
+  str(v, n, { max = 200, req = false } = {}){
+    if (v === undefined || v === null) v = "";
+    if (typeof v !== "string" && typeof v !== "number") throw wrong(n);
+    v = String(v).replace(/\u0000/g, "").trim();
+    if (!v) { if (req) throw missing(n); return ""; }
+    if (v.length > max) throw bad(`النص طويل جداً: ${n}`, `Too long: ${n}`);
+    return v;
+  },
+  int(v, n, { min = 0, max = 1e9, req = true, def = null } = {}){
+    if (v === undefined || v === null || v === "") { if (req) throw missing(n); return def; }
+    const x = Number(v);
+    if (!Number.isInteger(x) || x < min || x > max) throw wrong(n);
+    return x;
+  },
+  num(v, n, { min = 0, max = 1e9, req = true, def = null } = {}){
+    if (v === undefined || v === null || v === "") { if (req) throw missing(n); return def; }
+    const x = Number(v);
+    if (!Number.isFinite(x) || x < min || x > max) throw wrong(n);
+    return x;
+  },
+  // money typed as 12.5 becomes 1250 cents; more than 2 decimals is refused, never rounded silently
+  cents(v, n, { min = 0, max = 1e8, req = true } = {}){
+    if (v === undefined || v === null || v === "") { if (req) throw missing(n); return 0; }
+    if (!/^-?\d+(\.\d{1,2})?$/.test(String(v).trim())) throw wrong(n);
+    const c = Math.round(Number(v) * 100);
+    if (c < min * 100 || c > max * 100) throw wrong(n);
+    return c;
+  },
+  date(v, n, { req = true } = {}){
+    if (!v) { if (req) throw missing(n); return null; }
+    if (!/^20\d\d-\d\d-\d\d$/.test(v) || Number.isNaN(Date.parse(v)) || new Date(v + "T12:00:00Z").toISOString().slice(0, 10) !== v) throw wrong(n);
+    return v;
+  },
+  month(v, n){ if (!/^20\d\d-(0[1-9]|1[0-2])$/.test(v || "")) throw wrong(n); return v; },
+  time(v, n, { req = true } = {}){ if (!v) { if (req) throw missing(n); return null; } if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw wrong(n); return v; },
+  one(v, list, n, def){ if ((v === undefined || v === "" || v === null) && def !== undefined) return def; if (!list.includes(v)) throw wrong(n); return v; },
+  url(v, n, { req = false } = {}){
+    v = V.str(v, n, { max: 1500, req });
+    if (!v) return "";
+    if (!/^https?:\/\//i.test(v)) v = "https://" + v;
+    let u; try { u = new URL(v); } catch { throw wrong(n); }
+    if (!/^https?:$/.test(u.protocol) || !u.hostname.includes(".")) throw wrong(n);
+    return u.href;
+  },
+  email(v, n){ v = V.str(v, n, { max: 200 }).toLowerCase(); if (v && !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/.test(v)) throw wrong(n); return v; },
+  phone(v, n){ v = V.str(v, n, { max: 40 }); if (v && !/^[+\d][\d\s().-]{5,}$/.test(v)) throw wrong(n); return v; }
+};
