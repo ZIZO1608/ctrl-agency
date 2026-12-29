@@ -128,6 +128,8 @@ CREATE TABLE requests (key TEXT PRIMARY KEY, sent TEXT NOT NULL, answer TEXT NOT
 `,
 `ALTER TABLE tasks ADD COLUMN done_by INTEGER REFERENCES users(id);      -- whoever finished it is the one paid, also when it is given to someone else later
 UPDATE tasks SET done_by=assignee_id WHERE first_done IS NOT NULL;
+`,
+`CREATE TABLE form_answers (id INTEGER PRIMARY KEY, who TEXT NOT NULL, answers TEXT NOT NULL, at TEXT NOT NULL) STRICT;
 `];
 
 export const DEFAULTS = {

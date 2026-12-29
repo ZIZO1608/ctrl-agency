@@ -11,6 +11,7 @@ import { makeMoney } from "./money.mjs";
 import { makeNotify } from "./notify.mjs";
 import { makeJobs } from "./jobs.mjs";
 import { makeLeads } from "./leads.mjs";
+import { makeForm } from "./form.mjs";
 import { makeApi } from "./api.mjs";
 import { closePdf } from "./docs.mjs";
 import { fail, sha, iso } from "./util.mjs";
@@ -27,7 +28,8 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   const db = openDb(dir); fs.mkdirSync(path.join(dir, "files"), { recursive: true });
   const live = new Set(), broadcast = (topic) => { for (const l of live) l.res.write(`data: ${topic}\n\n`); };
   const auth = makeAuth(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env });
-  const routes = makeApi({ db, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team;
+  const form = makeForm({ db, notes });
+  const routes = makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team;
   const COOKIE = secure ? "__Host-ctrl" : "ctrl", hits = new Map();
   const setupOk = (c) => crypto.timingSafeEqual(Buffer.from(sha(String(c || "").trim())), Buffer.from(sha(setupCode)));
   const beat = setInterval(() => { for (const l of live) { if (!auth.user(l.token)) { l.res.end(); live.delete(l); } else l.res.write(": keep\n\n"); } const now = Date.now(); for (const [k, v] of hits) if (now - v.t > 60e3) hits.delete(k); }, 25000); beat.unref();
@@ -35,12 +37,15 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   const headers = (res) => { res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer"); res.setHeader("Content-Security-Policy", CSP); res.setHeader("X-Robots-Tag", "noindex, nofollow"); if (secure) res.setHeader("Strict-Transport-Security", "max-age=31536000"); };
   const json = (res, code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json; charset=utf-8"); res.setHeader("Cache-Control", "no-store"); res.end(JSON.stringify(body)); };
 
-  async function body(req){
+  async function raw(req){
     const max = 512 * 1024, chunks = []; let n = 0;
     try { for await (const c of req) { n += c.length; if (n > max) throw fail(413, "الطلب كبير جداً|The request is too large"); chunks.push(c); } }
     catch (e) { throw e.expose ? e : fail(400, "انقطع الاتصال|The connection was cut off"); }   // weak internet is not an error of the system
-    if (!n) return {};
-    let b; try { b = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw fail(400, "طلب غير صالح|Not a valid request"); }
+    return Buffer.concat(chunks).toString("utf8");
+  }
+  async function body(req){
+    const t = await raw(req); if (!t) return {};
+    let b; try { b = JSON.parse(t); } catch { throw fail(400, "طلب غير صالح|Not a valid request"); }
     if (!b || typeof b !== "object" || Array.isArray(b)) throw fail(400, "طلب غير صالح|Not a valid request"); return b;
   }
   function sendFile(req, res, file, { type, name, inline = true, cache = "private, max-age=3600" }){
@@ -102,6 +107,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
         pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
       const out = method === "POST" && !upload && user && c.b._req ? once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }
+    const fm = /^\/f\/([\w-]{10,60})$/.exec(p); if (fm) { limit(method === "POST" ? "formsend" : "form", method === "POST" ? 10 : 60); return form.handle(req, res, fm[1], raw); }
     if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
     if (p === "/") return page(req, res, "index.html");
     if (p === "/sw.js") { res.setHeader("Content-Type", TYPES[".js"]); res.setHeader("Cache-Control", "no-cache"); return res.end(SW); }
@@ -111,7 +117,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   }
   const server = http.createServer((req, res) => handle(req, res).catch((e) => {
     if (e instanceof URIError) e = fail(400, "طلب غير صالح|Not a valid request");
-    if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p)\/)[\w-]+/, "$1…")}`, e); }
+    if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p|f)\/)[\w-]+/, "$1…")}`, e); }
     if (res.headersSent) return res.destroy();
     if (e.status === 413) res.setHeader("Connection", "close");
     json(res, e.expose ? e.status : 500, { error: e.expose ? e.message : "حدث خطأ وتم تسجيله|Something went wrong. It was recorded.", code: e.code });
