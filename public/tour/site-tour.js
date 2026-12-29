@@ -658,7 +658,7 @@ button:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
   /* ---------- keyboard ---------- */
   T.key = function (e) {
     var open = !this.menu.hidden ? this.menu : this.run && !this.card.hidden ? this.card : null;
-    if (!open) return;
+    if (!open || document.querySelector("dialog[open]")) return; // CTRL: a window above the tour keeps its own keys
     var typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
     var eat = function () { e.preventDefault(); e.stopPropagation(); };
     if (e.key === "Escape") { eat(); return open === this.menu ? this.closeMenu() : this.stop("closed"); }
@@ -768,7 +768,7 @@ button:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
     get state() {
       if (!cur) return null;
       var r = cur.run;
-      return { ready: true, running: !!r, busy: !!(r && r.busy), tour: r && r.tour.id, index: r ? r.i : -1, total: r ? r.steps.length : 0, issues: cur.issues,
+      return { ready: true, open: !!r || !cur.menu.hidden, running: !!r, busy: !!(r && r.busy), tour: r && r.tour.id, index: r ? r.i : -1, total: r ? r.steps.length : 0, issues: cur.issues,
         tours: (cur.cfg.tours || []).map(function (t) { return { id: t.id, roles: t.roles || null, available: cur.allowed(t), paths: t.steps.map(function (s) { return s.path || t.path || null; }) }; }) };
     },
     get config() { return cur && cur.cfg; }

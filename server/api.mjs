@@ -75,7 +75,7 @@ export function makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, 
   on("GET", "/api/today", "staff", (c) => {
     const u = c.user, t = local(), b = boss(u), mine = b ? "" : ` AND EXISTS (SELECT 1 FROM shoot_crew k WHERE k.shoot_id=s.id AND k.user_id=${u.id})`;
     const ask = all(`SELECT s.* FROM shoots s WHERE s.status='planned' AND (s.date<?1 OR (s.date=?1 AND s.end<=?2))${mine} ORDER BY s.date,s.start LIMIT 20`, t.date, t.time);
-    return { date: t.date, ask: shootsOut(ask), shoots: shootsOut(all(`SELECT s.* FROM shoots s WHERE s.status='planned' AND s.date>=? AND s.date<=?${mine} ORDER BY s.date,s.start`, t.date, addDays(t.date, 7))).filter((s) => !ask.some((a) => a.id === s.id)),
+    return { date: t.date, shot: one(`SELECT COUNT(*) n FROM shoots s WHERE s.status='done' AND s.date=?${mine}`, t.date).n, ask: shootsOut(ask), shoots: shootsOut(all(`SELECT s.* FROM shoots s WHERE s.status='planned' AND s.date>=? AND s.date<=?${mine} ORDER BY s.date,s.start`, t.date, addDays(t.date, 7))).filter((s) => !ask.some((a) => a.id === s.id)),
       tasks: tasks("t.assignee_id=? AND t.stage<2", u.id), review: b ? tasks("t.stage=2") : [], waiting: b ? tasks("t.stage=3") : [],
       winner: cheer.winner(), shout: cheer.last(), ...(b ? { late_all: one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND due<?", t.date).n, attention: attention(t), drafts: one("SELECT COUNT(*) n FROM invoices WHERE status='draft'").n, plan: one("SELECT COUNT(*) n FROM plan_items WHERE task_id IS NULL AND month>=?", t.month).n, late: money.invoices("i.status='issued' AND i.due<?", t.date).filter((i) => i.open > 0).map((i) => ({ id: i.id, client: i.client, open: i.open, due: i.due })) } : {}) };
   });

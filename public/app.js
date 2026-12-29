@@ -28,12 +28,15 @@ A["door-lang"] = () => { S.lang = S.lang === "ar" ? "en" : "ar"; lang(); doors(w
 F.setup = async (b) => { await post("/setup", b); await enter(); };
 F.login = async (b) => { await post("/login", b); await enter(); };
 F.newpass = async (b) => { await put("/me", b); await enter(); };
-hooks.login = () => { V.seq++; if (!S.boot && where === "login" && document.body.classList.contains("plain")) return; S.boot = null; V.page = V.data = null; V.base = ""; S.vd = false; nav.own = nav.want = false; stopLive(); forget(); if ($("cmd").open) $("cmd").close(); doors("login"); };
+hooks.login = () => { V.seq++; if (!S.boot && where === "login" && document.body.classList.contains("plain")) return; S.boot = null; V.page = V.data = null; V.base = ""; S.vd = false; nav.own = nav.want = false; stopLive(); forget(); endTour(); if ($("cmd").open) $("cmd").close(); doors("login"); };
+/* a running tour, or its menu, goes away with the login and with the Back button */
+const touring = () => { const T = window.SiteTour; return !!(T && T.state && T.state.open); };
+const endTour = () => { if (touring()) { window.SiteTour.stop(); window.SiteTour.destroy(); } S.tour = false; };
 const forget = () => { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage("forget"); };
 A.logout = async () => {
   if (!(await ask(L("تسجيل الخروج من هذا الجهاز؟", "Log out on this device?"), L("خروج", "Log out")))) return;
   let endpoint; try { const r = await navigator.serviceWorker.getRegistration(), s = r && (await r.pushManager.getSubscription()); if (s) { endpoint = s.endpoint; } } catch {}
-  await post("/logout", { endpoint }); S.boot = null; stopLive(); forget(); V.page = V.data = null; V.base = ""; S.vd = false; history.replaceState({ i: nav.i }, "", "/"); doors("login");
+  await post("/logout", { endpoint }); S.boot = null; endTour(); stopLive(); forget(); V.page = V.data = null; V.base = ""; S.vd = false; history.replaceState({ i: nav.i }, "", "/"); doors("login");
 };
 async function enter() {
   const st = await get("/state");
@@ -60,12 +63,12 @@ A.more = () => dlg(L("المزيد", "More"), `<ul class="list">${[...items().sl
 /* the tour is a separate file, fetched when someone opens it or when it goes on after a language change */
 let tourJs = null;
 const tourOn = () => (tourJs ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/tour/site-tour.js"; s.onload = ok; s.onerror = () => { tourJs = null; s.remove(); no(new Oops(L("لم تُفتح الجولة، تأكد من الإنترنت", "The tour didn't open, check your internet"))); }; document.head.append(s); })).then(() => import("/tour/tours.js")).then((m) => m.ready());
-A.tour = async (id) => { if ($("dlg").open) { if (!(await leave())) return; shut(); await calm(); } toured(); const T = await tourOn(); id ? T.start(id) : T.menu(); };
+A.tour = async (id) => { if ($("dlg").open) { if (!(await leave())) return; shut(); await calm(); } if (S.vd) { if (!(await sure())) return; await draw(true); } toured(); const T = await tourOn(); if (!S.boot) return; id ? T.start(id) : T.menu(); };
 const tkey = () => `toured:${S.boot.user.id}`, toured = () => { try { localStorage.setItem(tkey(), "1"); } catch {} const e = $("newhere"); if (e) e.remove(); };
 A["tour-no"] = toured; S.newHere = () => { try { return !localStorage.getItem(tkey()); } catch { return false; } };
-A.find = () => find(items); wire((f) => run($("cmd"), f));
+A.find = () => find(items); wire((f) => run(document.createElement("i"), f));
 // the letter's place on the keyboard, so it also works while typing Arabic
-document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK" && S.boot) { e.preventDefault(); $("cmd").open ? $("cmd").close() : A.find(); } });
+document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK" && S.boot) { e.preventDefault(); if (touring()) return; $("cmd").open ? $("cmd").close() : A.find(); } });
 const KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";
 
 /* ---- the bars above a screen: no internet, running timer, still working? ---- */
@@ -117,6 +120,7 @@ addEventListener("popstate", async () => {
   const d = to - nav.i; if (nav.skip) { nav.i = to; nav.skip = false; if (nav.want) { nav.want = false; step(back(), 1); } return; }
   if (!S.boot) { nav.i = to; return; }
   for (const k of ["ask", "cmd"]) if ($(k).open) { $(k).close(""); if (d) jump(-d); return; }
+  if (d < 0 && touring()) { endTour(); jump(-d); return; }
   const open = $("dlg").open, typed = open ? S.dirty : S.vd && location.hash !== back() && !isOver(location.hash);
   if (typed && d) {
     jump(-d); if (!(await (open ? leave() : sure()))) return; await calm(); S.dirty = S.vd = false; history.go(d); return;

@@ -27,21 +27,22 @@ function search(q) {
 function draw() {
   const l = $("cmdl"); if (!l) return; C.rows = search($("cmdq").value); C.at = Math.min(C.at, Math.max(0, C.rows.length - 1)); let g = -1;
   l.innerHTML = C.rows.map((x, i) => `${x.g !== g ? `<li class="gh" role="presentation">${G()[g = x.g]}</li>` : ""}<li role="option" id="cmd${i}" data-n="${i}" aria-selected="${i === C.at}">${x.pic}<span>${esc(x.t)}</span>${x.s ? `<small>${x.s}</small>` : ""}</li>`).join("") || `<li class="gh">${L("لا توجد نتيجة. جرّب اسم زبون أو مهمة.", "Nothing found. Try a client or a task.")}</li>`; mark1();
+  $("cmdq").setAttribute("aria-expanded", String(!!C.rows.length)); $("cmds").textContent = !$("cmdq").value ? "" : C.rows.length ? L(`النتائج: ${C.rows.length}`, `Results: ${C.rows.length}`) : L("لا توجد نتيجة", "Nothing found");
 }
 function mark1() { $("cmdl").querySelectorAll("[role=option]").forEach((e, i) => { e.setAttribute("aria-selected", i === C.at); if (i === C.at) e.scrollIntoView({ block: "nearest" }); }); $("cmdq").setAttribute("aria-activedescendant", C.rows.length ? `cmd${C.at}` : ""); }
 async function run(i) { const x = C.rows[i]; if (!x) return; $("cmd").close(); await x.run(); }
 export function find(pages) {
   const d = $("cmd"); if (!S.boot || d.open || $("dlg").open || $("ask").open || document.body.classList.contains("plain")) return;
-  C.all = base(pages).map((x) => ({ ...x, p: plain(x.k) })); C.at = 0;
-  d.innerHTML = `<div class="cq">${icon("search")}<input id="cmdq" type="text" role="combobox" aria-expanded="true" aria-controls="cmdl" aria-autocomplete="list" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="${L("زبون، مهمة، صفحة أو إجراء", "A client, task, page or action")}" aria-label="${L("بحث", "Search")}"><button type="button" class="ic" id="cmdx" aria-label="${L("إغلاق", "Close")}">${icon("x")}</button></div><ul id="cmdl" role="listbox" aria-label="${L("النتائج", "Results")}"></ul>`;
+  const mine = C.all = base(pages).map((x) => ({ ...x, p: plain(x.k) })); C.at = 0;
+  d.innerHTML = `<div class="cq">${icon("search")}<input id="cmdq" type="text" role="combobox" aria-expanded="true" aria-controls="cmdl" aria-autocomplete="list" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="${L("زبون، مهمة، صفحة أو إجراء", "A client, task, page or action")}" aria-label="${L("بحث", "Search")}"><button type="button" class="ic" id="cmdx" aria-label="${L("إغلاق", "Close")}">${icon("x")}</button></div><ul id="cmdl" role="listbox" aria-label="${L("النتائج", "Results")}"></ul><p class="sr" role="status" id="cmds"></p>`;
   d.showModal(); draw(); $("cmdq").focus();
-  get("/tasks").then((r) => { if (!d.open) return; C.all.push(...[...r.open, ...r.done].map((t) => ({ g: 4, pic: tmark(t), t: t.title, s: t.stage === 4 ? STAGE()[4] : `${STAGE()[t.stage]}${L("، ", ", ")}${day(t.due)}`, p: plain(`${t.title} ${t.client || ""}`), run: () => go(`#/task/${t.id}`) }))); if ($("cmdq").value) draw(); }).catch(() => {});
+  get("/tasks").then((r) => { if (!d.open || C.all !== mine) return; C.all.push(...[...r.open, ...r.done].map((t) => ({ g: 4, pic: tmark(t), t: t.title, s: t.stage === 4 ? STAGE()[4] : `${STAGE()[t.stage]}${L("، ", ", ")}${day(t.due)}`, p: plain(`${t.title} ${t.client || ""}`), run: () => go(`#/task/${t.id}`) }))); if ($("cmdq").value) draw(); }).catch(() => {});
 }
 export function wire(onRun) {
   const d = $("cmd");
-  d.addEventListener("input", () => { C.at = 0; draw(); }); d.addEventListener("close", () => { d.innerHTML = ""; });
+  d.addEventListener("input", () => { C.at = 0; draw(); }); d.addEventListener("close", () => { if (!d.open) d.innerHTML = ""; });
   d.addEventListener("click", (e) => { if (e.target === d || e.target.closest("#cmdx")) return d.close(); const l = e.target.closest("[data-n]"); if (l) onRun(() => run(Number(l.dataset.n))); });
-  d.addEventListener("pointermove", (e) => { const l = e.target.closest("[data-n]"); if (l && Number(l.dataset.n) !== C.at) { C.at = Number(l.dataset.n); d.querySelectorAll("[role=option]").forEach((x, i) => x.setAttribute("aria-selected", i === C.at)); } });
+  d.addEventListener("pointermove", (e) => { const l = e.target.closest("[data-n]"); if (l && Number(l.dataset.n) !== C.at) { C.at = Number(l.dataset.n); d.querySelectorAll("[role=option]").forEach((x, i) => x.setAttribute("aria-selected", i === C.at)); $("cmdq").setAttribute("aria-activedescendant", `cmd${C.at}`); } });
   d.addEventListener("keydown", (e) => {
     if (e.isComposing) return; const n = C.rows.length;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) { C.at = (C.at + (e.key === "ArrowDown" ? 1 : n - 1)) % n; mark1(); } }

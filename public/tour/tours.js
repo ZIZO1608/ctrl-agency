@@ -11,11 +11,12 @@ export const tours = () => [
     step("bottom", "كل شيء من هنا", "العمل اليومي في هذا الشريط، وباقي الأقسام تحت زر المزيد.", "Everything starts here", "Daily work is on this bar. The other sections are under More.", { when: phone }),
     step("next-shoot", "التصوير القادم", "متى يبدأ، ومتى ننطلق، وأين، ومن يذهب. اضغط عليه لترى اللقطات المطلوبة.", "The next shoot", "When it starts, when to leave, where it is and who is going. Open it for the shot list.", { optional: true }),
     step("my-tasks", "مهامك أنت", "هذه المهام المطلوبة منك. افتح المهمة لترى الريفرنس والملاحظات وتبدأ العمل.", "Your own tasks", "This is the work waiting for you. Open a task for its reference and notes, and start from there."),
-    step("find", "ابحث أو انتقل بسرعة", "اكتب اسم مهمة أو قسم لتصل إليه مباشرة. على الكمبيوتر اضغط Ctrl مع K من أي شاشة.", "Get anywhere fast", "Type a task or a section to jump to it. On a computer, press Ctrl and K from any screen."),
+    step("find", "ابحث أو انتقل بسرعة", "اكتب اسم مهمة أو قسم لتصل إليه مباشرة. اختصاره على الكمبيوتر Ctrl مع K.", "Get anywhere fast", "Type a task or a section to jump to it. On a computer, the shortcut is Ctrl and K."),
     step("bell", "الإشعارات", "المهام الجديدة ومواعيد التصوير تصلك هنا. لتصلك على الموبايل أيضاً، فعّل الإشعارات من صفحة حسابي.", "Notifications", "New tasks and shoot times arrive here. To get them on your phone too, turn them on in My account.")
   ] },
   { id: "tasks", path: "#/tasks", title: { ar: "المهام", en: "Tasks" }, description: { ar: "من الريفرنس حتى موافقة الزبون", en: "From the reference to the client's approval" }, steps: [
-    step("board", "أربع مراحل لكل عمل", "ريفرنس، ثم قيد العمل، ثم مراجعة، ثم عند الزبون. لكل زبون لون واحد في كل الشاشات.", "Four stages for all work", "Reference, in progress, review, then with the client. Each client keeps one colour on every screen."),
+    step("board", "أربع مراحل لكل عمل", "ريفرنس، ثم قيد العمل، ثم مراجعة، ثم عند الزبون. لكل زبون لون واحد في كل الشاشات.", "Four stages for all work", "Reference, in progress, review, then with the client. Each client keeps one colour on every screen.", { when: wide }),
+    step("stages", "أربع مراحل لكل عمل", "ريفرنس، ثم قيد العمل، ثم مراجعة، ثم عند الزبون. اضغط على مرحلة لترى مهامها.", "Four stages for all work", "Reference, in progress, review, then with the client. Tap a stage to see its tasks.", { when: phone }),
     step("tools", "إضافة مهمة", "اكتب العنوان والنوع وموعد التسليم، واربطها بالزبون.", "Add a task", "Give it a title, a type and a due date, and link it to the client."),
     step("task-filters", "عمل من؟ ولأي زبون؟", "اختر شخصاً أو زبوناً، أو اعرض المتأخرة فقط.", "Whose work, for which client", "Pick a person or a client, or show only what is late.", { roles: MG }),
     step("", "داخل المهمة", "زر البدء يشغّل المؤقت. عند الانتهاء ارفع الملف أو ضع رابطه، ثم أرسل العمل للمراجعة.", "Inside a task", "Start runs a timer. When you finish, upload the file or add its link, then send it for review."),
@@ -53,6 +54,7 @@ export const tours = () => [
 export function ready() {
   const T = window.SiteTour; if (T.config) T.destroy();
   T.init({ tours: tours(), lang: () => S.lang, setLang: (l) => A.lang(l), role: () => S.boot && S.boot.user.level, navigate: (p) => go(p), launcher: false, theme: { accent: "#6A7946", font: "Plex,Tahoma,Arial,sans-serif", radius: "12px" }, voice: { default: "off" },
-    onEvent: (e) => { if (e.type === "start") S.tour = true; if (e.type === "finish" || e.type === "stop") S.tour = false; } });
+    onEvent: (e) => { if (e.type === "start") S.tour = true; if (e.type === "finish" || e.type === "stop") { S.tour = false; setTimeout(() => { if (document.activeElement === document.body && !document.querySelector("dialog[open]")) $("view").focus({ preventScroll: true }); }, 60); }   // the browser lets go of the hidden card a moment later
+    } });
   return T;
 }

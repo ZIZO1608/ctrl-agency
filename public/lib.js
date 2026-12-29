@@ -81,7 +81,7 @@ export const CR = '<i class="cr" aria-hidden="true"></i>';
 /* a package as film frames: one frame for each piece, filled when used */
 export const frames = (a, n) => `<span class="frs ${a > n ? "over" : ""}" aria-hidden="true">${Array.from({ length: Math.max(n, Math.min(a, 24)) }, (_, i) => `<i class="${i < a ? "on" : ""} ${i >= n ? "x" : ""}"></i>`).join("")}</span>`;
 /* Arabic counts have their own words for one, two and a few */
-export const count = (n, one, two, few, many, en, ens) => L(n === 1 ? one : n === 2 ? two : `<bdi>${n}</bdi> ${n % 100 > 2 && n % 100 < 11 ? few : many}`, `<bdi>${n}</bdi> ${n === 1 ? en : ens}`);
+export const count = (n, one, two, few, many, en, ens) => L(n === 1 ? one : n === 2 ? two : `<bdi>${n}</bdi> ${n % 100 > 2 && n % 100 < 11 ? few : n % 100 < 3 ? many.replace(/اً/g, "") : many}`, `<bdi>${n}</bdi> ${n === 1 ? en : ens}`);
 
 /* ---- building blocks ---- */
 export const btn = (a, v, x, c = "", ex = "") => `<button type="button" class="btn ${c}" data-a="${a}" data-v="${esc(v)}" ${ex}>${x}</button>`;

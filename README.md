@@ -48,3 +48,6 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 - To restore: stop the container, delete `ctrl.db-wal` and `ctrl.db-shm`, put a backup in place of `/data/ctrl.db`, run `chown 1000:1000 ctrl.db` (the app does not run as root), start again.
 - If you use a folder on the server instead of a volume for `/data`, it must belong to user 1000: `chown -R 1000:1000 <folder>`.
 - Database changes go at the end of `MIGRATIONS` in `server/db.mjs`. Never edit one that is already live.
+
+## Guided tours
+The tours people open from "Take the tour" are in `public/tour/tours.js`, in Arabic and English. Edit the text there. Each step points at a `data-tour="..."` mark on the screen; if you rename or remove a marked part, update its step too. `public/tour/site-tour.js` is the engine and needs no changes.
