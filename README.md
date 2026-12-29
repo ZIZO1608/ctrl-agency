@@ -39,7 +39,7 @@ Run only one copy of the container: SQLite has one writer.
 
 ## Questions form
 
-Settings, Developer, "Load a questions file" gives a private link anyone can answer without an account. The page works even where scripts are blocked. Answers appear in the same place. The questions live in `/data`, not here.
+The page is at `/questions`. Anyone can answer it, without an account and even where scripts are blocked. Only the manager can read the answers, under Settings, Developer, where the page can also be closed or given other questions.
 
 ## Good to know
 

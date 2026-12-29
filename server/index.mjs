@@ -107,7 +107,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
         pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
       const out = method === "POST" && !upload && user && c.b._req ? once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }
-    const fm = /^\/f\/([\w-]{10,60})$/.exec(p); if (fm) { limit(method === "POST" ? "formsend" : "form", method === "POST" ? 10 : 60); return form.handle(req, res, fm[1], raw); }
+    if (/^\/questions?\/?$/i.test(p)) { limit(method === "POST" ? "formsend" : "form", method === "POST" ? 10 : 60); return form.handle(req, res, raw); }
     if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
     if (p === "/") return page(req, res, "index.html");
     if (p === "/sw.js") { res.setHeader("Content-Type", TYPES[".js"]); res.setHeader("Cache-Control", "no-cache"); return res.end(SW); }
@@ -117,7 +117,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   }
   const server = http.createServer((req, res) => handle(req, res).catch((e) => {
     if (e instanceof URIError) e = fail(400, "طلب غير صالح|Not a valid request");
-    if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p|f)\/)[\w-]+/, "$1…")}`, e); }
+    if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p)\/)[\w-]+/, "$1…")}`, e); }
     if (res.headersSent) return res.destroy();
     if (e.status === 413) res.setHeader("Connection", "close");
     json(res, e.expose ? e.status : 500, { error: e.expose ? e.message : "حدث خطأ وتم تسجيله|Something went wrong. It was recorded.", code: e.code });
