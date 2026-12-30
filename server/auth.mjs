@@ -79,6 +79,7 @@ export function makeAuth(db){
     },
     async verify(user, password){ const k = key("pw", user.id); check(k, 8); miss(k); if (!(await matches(String(password || "").slice(0, 200), user.pass))) throw bad("كلمة السر الحالية غير صحيحة", "The current password is wrong"); tries.delete(k); },
     // someone who keeps using the system stays logged in, unless they asked not to be remembered
+    kept: (t) => { const s = db.one("SELECT keep FROM sessions WHERE hash=?", sha(t)); return !!(s && s.keep); },
     renew(t){ const h = sha(t), s = db.one("SELECT keep FROM sessions WHERE hash=?", h); if (!s) return false; db.run("UPDATE sessions SET expires=? WHERE hash=?", Date.now() + (s.keep ? DAYS * 864e5 : SHORT), h); return !!s.keep; },
     user(t){ if (!t) return null; return db.one("SELECT u.*, s.seen session_seen FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires>? AND u.active=1", sha(t), Date.now()) || null; },
     seen(t, user, who){ if (user.session_seen && Date.now() - Date.parse(user.session_seen) < 5 * 60e3) return; db.run("UPDATE sessions SET seen=?, ip=?, device=? WHERE hash=?", iso(), who.ip, who.device, sha(t)); },

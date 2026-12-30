@@ -48,5 +48,5 @@ export function cheerRoutes({ on, db, notes, broadcast, T, h }){
     const p = row("users", u); if (!old || old.user_id !== u) { post("news", c.user.id, `🏆 موظف الشهر ${m}: ${p.name_ar}${note ? `\n${note}` : ""}`); notes.notify(all("SELECT id FROM users WHERE active=1").map((x) => x.id), { ar: ["🏆 موظف الشهر", `${p.name_ar}${note ? `. ${note}` : ""}`], en: ["🏆 Employee of the month", `${p.name_en}${note ? `. ${note}` : ""}`] }, "#/team"); }
     log(c.user, "award", "user", u, m); broadcast("team"); return {};
   }));
-  return { winner, last: () => shouts(1)[0] || null };
+  return { board, winner, last: () => shouts(1)[0] || null };
 }

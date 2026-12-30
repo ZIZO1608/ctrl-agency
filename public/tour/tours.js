@@ -7,8 +7,8 @@ const MG = ["admin", "manager"];
 export const tours = () => [
   { id: "start", path: "#/today", title: { ar: "البداية", en: "Start here" }, description: { ar: "النظام كله بدقيقة", en: "The whole system in a minute" }, steps: [
     step("", "أهلاً بك في كنترول", "جولة قصيرة تعرّفك على أهم ما في النظام. يمكنك إغلاقها متى شئت.", "Welcome to CTRL", "A short tour of the parts you'll use every day. Close it whenever you like."),
-    step("menu", "كل شيء من هنا", "العمل اليومي في الأعلى، وتحته الزبائن والفريق وباقي الأقسام.", "Everything starts here", "Daily work is at the top. Clients, the team and the rest are below it.", { when: wide }),
-    step("bottom", "كل شيء من هنا", "العمل اليومي في هذا الشريط، وباقي الأقسام تحت زر المزيد.", "Everything starts here", "Daily work is on this bar. The other sections are under More.", { when: phone }),
+    step("menu", "كل شيء من هنا", "ضع الفأرة على القائمة فتفتح مع الأسماء. العمل اليومي في الأعلى، وتحته الزبائن والفريق وباقي الأقسام.", "Everything starts here", "Move the mouse over the menu and it opens with the names. Daily work is at the top, then clients, the team and the rest.", { when: wide }),
+    step("bottom", "كل شيء من هنا", "العمل اليومي في هذا الشريط، وباقي الأقسام وصفحتك تحت زر القائمة.", "Everything starts here", "Daily work is on this bar. The other sections and your own page are under Menu.", { when: phone }),
     step("next-shoot", "التصوير القادم", "متى يبدأ، ومتى ننطلق، وأين، ومن يذهب. اضغط عليه لترى اللقطات المطلوبة.", "The next shoot", "When it starts, when to leave, where it is and who is going. Open it for the shot list.", { optional: true }),
     step("my-tasks", "مهامك أنت", "هذه المهام المطلوبة منك. افتح المهمة لترى الريفرنس والملاحظات وتبدأ العمل.", "Your own tasks", "This is the work waiting for you. Open a task for its reference and notes, and start from there."),
     step("find", "ابحث أو انتقل بسرعة", "اكتب اسم مهمة أو قسم لتصل إليه مباشرة. اختصاره على الكمبيوتر Ctrl مع K.", "Get anywhere fast", "Type a task or a section to jump to it. On a computer, the shortcut is Ctrl and K."),
@@ -23,9 +23,19 @@ export const tours = () => [
     step("", "بعد المراجعة", "وافق ليذهب العمل إلى الزبون، أو أعده مع كتابة التعديل المطلوب. تنتهي المهمة عندما يوافق الزبون.", "After the review", "Approve it to pass it to the client, or return it and say what to change. It is done when the client approves.", { roles: MG })
   ] },
   { id: "calendar", path: "#/calendar", title: { ar: "التقويم والتصوير", en: "Calendar and shoots" }, description: { ar: "المواعيد وخطة الشهر", en: "Dates and the month plan" }, steps: [
-    step("calendar-nav", "أسبوع أو شهر", "المربعات الملونة جلسات تصوير، والبيضاء مهام بموعد تسليمها.", "A week or a month", "Coloured boxes are shoots. White ones are tasks on the day they are due."),
+    step("pad", "اسحب الورقة", "اسحب ورقة الشهر بالفأرة أو بإصبعك فيظهر الشهر التالي. واضغط على أي يوم لترى عمله أو لتثبّت عليه ملاحظة.", "Pull the sheet", "Pull the month with the mouse or your finger and the next one appears. Press any day to see its work or pin a note on it.", { optional: true }),
+    step("calendar-nav", "أسبوع أو شهر", "الملوّن جلسة تصوير بلون زبونها، والأبيض مهمة في يوم تسليمها.", "A week or a month", "Filled with the client's colour is a shoot. White is a task on the day it is due."),
     step("tools", "موعد تصوير جديد", "حدد الوقت والمكان والفريق واللقطات. يصل تذكير للفريق قبل التصوير، وسؤال بعده: هل تم؟", "Book a shoot", "Set the time, place, crew and shot list. The crew is reminded before it, and asked afterwards if it happened.", { roles: MG }),
     step("month-plan", "خطة الشهر", "يوزّع النظام بوستات وريلز كل زبون على أيام الشهر حسب باقته. تعدّل ما تريد، ثم توافق فتصبح مهاماً.", "The month plan", "The system spreads each client's posts and reels over the month. Change what you like, then approve to make them tasks.", { roles: MG })
+  ] },
+  { id: "notes", path: "#/notes", title: { ar: "الملاحظات", en: "Notes" }, description: { ar: "خاصة بك أو مشتركة مع الفريق", en: "Private, or shared with the team" }, steps: [
+    step("tools", "ملاحظة جديدة", "اكتب فكرة أو قائمة أشياء، وأضف صوراً وملفات. تُحفظ وحدها وأنت تكتب.", "A new note", "Write an idea or a list, and add photos and files. It saves by itself while you type."),
+    step("tab-me", "خاصة أو مشتركة", "كل ملاحظة جديدة خاصة بك، ولا تراها الإدارة. من داخلها تختار مشاركتها مع أشخاص أو مع كل الفريق.", "Private or shared", "Every new note is private, and management can't see it here. Open it to share it with chosen people or the whole team."),
+    step("note-find", "البحث", "يبحث في العنوان والنص وقائمة الأشياء.", "Search", "It looks in the title, the text and the list.")
+  ] },
+  { id: "profile", path: `#/person/${S.boot.user.id}`, title: { ar: "صفحتك الشخصية", en: "Your own page" }, description: { ar: "صورتك ومهاراتك وأعمالك", en: "Your photo, skills and work" }, steps: [
+    step("tools", "عرّف عن نفسك", "أضف نبذة ومهاراتك وروابط أعمالك. يراها الفريق فقط.", "Introduce yourself", "Add a few words, your skills and links to your work. Only the team sees them."),
+    step("work", "أعمالك", "ارفع أفضل صورك وفيديوهاتك وتصاميمك لتبقى في مكان واحد.", "Your work", "Upload your best photos, videos and designs so they are all in one place.")
   ] },
   { id: "clients", path: "#/clients", roles: MG, title: { ar: "الزبائن", en: "Clients" }, description: { ar: "الباقات وصفحة الزبون", en: "Packages and the client's page" }, steps: [
     step("tools", "إضافة زبون", "اختر الباقة فتُملأ الأعداد والسعر وحدها، ويمكنك تعديلها لهذا الزبون.", "Add a client", "Choose a package and the numbers and price fill in. You can change them for this client."),
@@ -41,6 +51,7 @@ export const tours = () => [
     step("tab-calc", "بكم نبيع الريل؟", "اكتب ساعات التصوير والمونتاج فتظهر التكلفة والربح والسعر، ثم حوّلها إلى عرض.", "What should a reel cost?", "Enter the shooting and editing hours to see the cost, profit and price, then turn it into a proposal.", { path: "#/money/calc" })
   ] },
   { id: "team", path: "#/team", title: { ar: "الفريق", en: "Team" }, description: { ar: "الترتيب والشكر", en: "The leaderboard and shoutouts" }, steps: [
+    step("people", "صفحة لكل شخص", "اضغط على الصورة لترى مهاراته وأعماله وملاحظاته المشتركة.", "A page for each person", "Press a photo to see their skills, their work and the notes they shared."),
     step("ranking", "ترتيب عادل", "النقاط للعمل الذي تمت الموافقة عليه فقط. ومن هنا تفتح شرح طريقة الحساب.", "A fair ranking", "Only approved work earns points. Open the line below the list to see how it is counted."),
     step("tools", "اشكر زميلك", "رسالة قصيرة يراها كل الفريق، وتعطيه نقاطاً إضافية.", "Thank a teammate", "A short message the whole team can see. It also earns them extra points.")
   ] },

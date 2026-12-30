@@ -1,8 +1,8 @@
 /* Opens the system on weak internet: the app itself, plus the last seen copy of today, tasks, calendar and shoots. Also shows notifications. */
 // the server replaces app-dev with a name made from the files, so an update swaps all of them together
 const APP = "app-dev", DATA = "data";
-const SHELL = ["/", "/app.css", "/fonts.css", "/app.js", "/lib.js", "/icons.js", "/cmd.js", "/door.js", "/easy.js", "/pages/work.js", "/pages/clients.js", "/pages/money.js", "/pages/reports.js", "/pages/chat.js", "/pages/leads.js", "/pages/settings.js", "/pages/team.js", "/pages/account.js", "/client.js", "/client.css", "/accept.js", "/icon-192.png", "/manifest.webmanifest", ...["arabic", "latin"].flatMap((s) => [400, 500, 600].map((w) => `/fonts/plex-${s}-${w}.woff2`)), "/fonts/archivo-black.woff2", "/fonts/kufam-arabic-700.woff2", "/fonts/kufam-latin-700.woff2", "/tour/site-tour.js", "/tour/tours.js"];
-const KEEP = /^\/api\/(state|boot|today|tasks|tasks\/\d+|calendar|shoots\/\d+|refs)$/;
+const SHELL = ["/", "/app.css", "/fonts.css", "/app.js", "/lib.js", "/icons.js", "/cmd.js", "/door.js", "/easy.js", "/pages/work.js", "/pages/clients.js", "/pages/money.js", "/pages/reports.js", "/pages/chat.js", "/pages/leads.js", "/pages/settings.js", "/pages/team.js", "/pages/account.js", "/pages/notes.js", "/pages/person.js", "/pages/pad.js", "/merge.js", "/client.js", "/client.css", "/accept.js", "/icon-192.png", "/manifest.webmanifest", ...["arabic", "latin"].flatMap((s) => [400, 500, 600].map((w) => `/fonts/plex-${s}-${w}.woff2`)), "/fonts/archivo-black.woff2", "/fonts/kufam-arabic-700.woff2", "/fonts/kufam-latin-700.woff2", "/tour/site-tour.js", "/tour/tours.js"];
+const KEEP = /^\/api\/(state|boot|today|tasks|tasks\/\d+|calendar|shoots\/\d+|refs|notes|notes\/\d+)$/;
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil((async () => {
   const old = (await caches.keys()).filter((x) => x !== APP && x !== DATA); let early = false;
@@ -15,7 +15,8 @@ const slow = (ms) => new Promise((_, no) => setTimeout(() => no(new Error("slow"
 async function net(req, key, ms){
   const c = await caches.open(DATA), old = await c.match(key);
   const go = fetch(req).then(async (r) => {
-    if (r.ok) { const h = new Headers(r.headers); h.set("x-saved", new Date().toISOString()); await c.put(key, new Response(await r.clone().blob(), { headers: h })); }
+    if (r.status === 403 || r.status === 404 || r.headers.get("x-keep") === "0") await c.delete(key);   // no longer yours to see, or this device should not remember
+    else if (r.ok) { const h = new Headers(r.headers); h.set("x-saved", new Date().toISOString()); await c.put(key, new Response(await r.clone().blob(), { headers: h })); }
     if (r.status === 401) await caches.delete(DATA);
     if (old && r.status >= 500) throw new Error("server down");   // while the server restarts, the last copy is better than an error
     return r;

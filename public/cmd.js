@@ -10,15 +10,16 @@ function base(pages) {
   return [
     act("plus", () => L("مهمة جديدة", "New task"), () => A["task-new"]("")),
     ...(boss() ? [act("clapperboard", () => L("موعد تصوير جديد", "New shoot"), () => A["shoot-new"]("")), act("wallet", () => L("تسجيل دفعة", "Record payment"), go1("#/money/payments", "pay-new", "")), act("receipt", () => L("فاتورة جديدة", "New invoice"), go1("#/money/invoices", "inv-new", "")), act("users", () => L("زبون جديد", "New client"), () => A["client-new"]())] : []),
+    act("notebook-pen", () => L("ملاحظة جديدة", "New note"), () => A["note-new"]()),
     act("hand-heart", () => L("شكر زميل", "Give a shoutout"), go1("#/team", "shout")),
     ...(S.boot.timer ? [act("square", () => L("إيقاف المؤقت", "Stop the timer"), () => A.stop())] : []),
     act("compass", () => L("جولة تعريفية", "Take the tour"), () => A.tour()),
     ...both(pages)[0].map(([k, ar, ic], i) => { const en = both(pages)[1][i][1]; return { g: 1, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: L(ar, en), k: `${ar} ${en}`, run: () => go(`#/${k}`) }; }),
     ...(boss() ? S.boot.clients.map((c) => ({ g: 2, pic: mark(c.id, c.name), t: c.name, s: c.active ? "" : L("متوقف", "Stopped"), k: `${c.name} ${c.phone || ""}`, run: () => go(`#/client/${c.id}`) })) : []),
-    ...(boss() ? people().map((u) => ({ g: 3, pic: face(u.id), t: u.name[S.lang], s: L("تقرير الشهر", "Month report"), k: `${u.name.ar} ${u.name.en}`, run: () => go(`#/reports/member/${today().slice(0, 7)}/${u.id}`) })) : [])
+    ...people().map((u) => ({ g: 3, pic: face(u.id), t: u.name[S.lang], s: L("الصفحة الشخصية", "Profile"), k: `${u.name.ar} ${u.name.en}`, run: () => go(`#/person/${u.id}`) }))
   ];
 }
-const G = () => [L("إجراءات", "Actions"), L("الصفحات", "Pages"), L("الزبائن", "Clients"), L("الفريق", "Team"), L("المهام", "Tasks")];
+const G = () => [L("إجراءات", "Actions"), L("الصفحات", "Pages"), L("الزبائن", "Clients"), L("الفريق", "Team"), L("المهام", "Tasks"), L("الملاحظات", "Notes")];
 function search(q) {
   const w = plain(q).split(/\s+/).filter(Boolean); if (!w.length) return C.all.filter((x) => x.g < 2);
   const hit = C.all.map((x) => { const k = " " + x.p; if (!w.every((y) => k.includes(y))) return null; return { x, s: k.startsWith(" " + w[0]) ? 0 : k.includes(" " + w[0]) ? 1 : 2 }; }).filter(Boolean).sort((a, b) => a.s - b.s);
@@ -34,9 +35,10 @@ async function run(i) { const x = C.rows[i]; if (!x) return; $("cmd").close(); a
 export function find(pages) {
   const d = $("cmd"); if (!S.boot || d.open || $("dlg").open || $("ask").open || document.body.classList.contains("plain")) return;
   const mine = C.all = base(pages).map((x) => ({ ...x, p: plain(x.k) })); C.at = 0;
-  d.innerHTML = `<div class="cq">${icon("search")}<input id="cmdq" type="text" role="combobox" aria-expanded="true" aria-controls="cmdl" aria-autocomplete="list" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="${L("زبون، مهمة، صفحة أو إجراء", "A client, task, page or action")}" aria-label="${L("بحث", "Search")}"><button type="button" class="ic" id="cmdx" aria-label="${L("إغلاق", "Close")}">${icon("x")}</button></div><ul id="cmdl" role="listbox" aria-label="${L("النتائج", "Results")}"></ul><p class="sr" role="status" id="cmds"></p>`;
+  d.innerHTML = `<div class="cq">${icon("search")}<input id="cmdq" type="text" role="combobox" aria-expanded="true" aria-controls="cmdl" aria-autocomplete="list" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="${L("زبون، مهمة، ملاحظة أو صفحة", "A client, task, note or page")}" aria-label="${L("بحث", "Search")}"><button type="button" class="ic" id="cmdx" aria-label="${L("إغلاق", "Close")}">${icon("x")}</button></div><ul id="cmdl" role="listbox" aria-label="${L("النتائج", "Results")}"></ul><p class="sr" role="status" id="cmds"></p>`;
   d.showModal(); draw(); $("cmdq").focus();
   get("/tasks").then((r) => { if (!d.open || C.all !== mine) return; C.all.push(...[...r.open, ...r.done].map((t) => ({ g: 4, pic: tmark(t), t: t.title, s: t.stage === 4 ? STAGE()[4] : `${STAGE()[t.stage]}${L("، ", ", ")}${day(t.due)}`, p: plain(`${t.title} ${t.client || ""}`), run: () => go(`#/task/${t.id}`) }))); if ($("cmdq").value) draw(); }).catch(() => {});
+  get("/notes").then((r) => { if (!d.open || C.all !== mine) return; C.all.push(...r.map((n) => ({ g: 5, pic: `<i class="mk n">${icon(n.share === "me" ? "lock" : "notebook-pen", "sm")}</i>`, t: n.title || n.text.split("\n")[0].slice(0, 80) || L("ملاحظة", "Note"), s: "", p: plain(`${n.title} ${n.text} ${n.tag}`), run: () => go(`#/note/${n.id}`) }))); if ($("cmdq").value) draw(); }).catch(() => {});
 }
 export function wire(onRun) {
   const d = $("cmd");

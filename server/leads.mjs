@@ -181,12 +181,16 @@ function normPhone(p, country){
 const WORDS = "tel|telephone|phone|mobile|mob|email|e-?mail|mail|website|web|whatsapp|هاتف|الهاتف|موبايل|جوال|رقم|ايميل|إيميل|البريد|موقع|الموقع|واتساب|واتس";
 const LABEL = new RegExp(`(?<![\\p{L}\\p{N}])(?:${WORDS})\\s*:|(?<=^\\s*|[·|•,;:\\-–،\\u0001]\\s*)(?:${WORDS})\\s*\\.?\\s*(?=\\u0001|$)`, "giu");
 function parseList(text){
-  const out = []; let cur = null;
+  const out = []; let cur = null, flat = false; const src = String(text || "").split(/\r?\n/);
+  // one business per line: decided for the whole block, so a line without a contact never takes the next one's phone
+  const CONTACT = /https?:\/\/\S+|(?:\+|00)?\d[\d\s().-]{6,}\d|[\w.%+-]+@[\w.-]+\.[a-z]{2,24}|\b(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|ae|lb|sy|co|io|me|info|biz|de|fr|uk|eu|shop|store|online|site)\b\S*/gi, both = (x) => { const rest = x.replace(CONTACT, "\u0001"); return rest.includes("\u0001") && /\p{L}{2,}/u.test(rest.replace(LABEL, " ").replace(/\u0001/g, " ")); };
+  const perLine = (i) => { let n = 0; for (let k = i; k < src.length && src[k].trim(); k++) if (both(src[k].trim())) n++; return n >= 2; };
   const start = () => { cur = { name: "", address: "", website: "", social: "", phone: "", tagEmails: [], mapsUrl: "" }; out.push(cur); };
   const hasContact = () => cur && (cur.website || cur.social || cur.phone || cur.tagEmails.length || cur.mapsUrl);
-  for (const raw of String(text || "").split(/\r?\n/)) {
+  for (const [at, raw] of src.entries()) {
     let line = raw.trim();
     if (!line) { cur = null; continue; }
+    if (!at || !src[at - 1].trim()) flat = perLine(at); if (flat) start();
     const found = { urls: [], emails: [], phones: [] };
     line = line.replace(/https?:\/\/\S+/gi, (u) => { found.urls.push(u.replace(/[),.]+$/, "")); return "\u0001"; });
     line = line.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}/gi, (e) => { found.emails.push(e.toLowerCase()); return "\u0001"; });
@@ -210,11 +214,12 @@ function parseList(text){
     for (const e of found.emails) if (isEmail(e) && !cur.tagEmails.includes(e)) cur.tagEmails.push(e);
     if (!cur.phone && found.phones[0]) cur.phone = found.phones[0];
   }
-  return out.filter((b) => b.website || b.phone || b.tagEmails.length).map((b) => {
+  const good = out.filter((b) => b.website || b.phone || b.tagEmails.length || b.social), rows = good.map((b) => {
     let host = ""; try { host = b.website ? new URL(b.website).hostname.replace(/^www\./, "") : ""; } catch { b.website = ""; }
     const name = b.name || host || b.tagEmails[0] || b.phone;
-    return { ...b, name, placeId: `list:${(host || b.tagEmails[0] || b.phone.replace(/\D/g, "") || name).toLowerCase()}`, country: countryOfPhone(b.phone) };
+    return { ...b, name, placeId: `list:${(host || b.tagEmails[0] || b.phone.replace(/\D/g, "") || b.social.replace(/^https?:\/\/(www\.)?|[?#].*$|\/$/g, "") || name).toLowerCase()}`, country: countryOfPhone(b.phone) };
   });
+  rows.skipped = out.filter((b) => !good.includes(b) && b.name).map((b) => b.name); return rows;
 }
 
 
@@ -288,7 +293,7 @@ export function makeLeads(db, { env = process.env, broadcast = () => {} } = {}){
       db.update("lead_searches", sid, { found: r.rows.length, added });
       readSites(); return { found: r.rows.length, added, place: r.place };
     },
-    paste(text){ const rows = parseList(text).slice(0, 200); if (!rows.length) throw bad("لم نجد أي نشاط مع رقم أو موقع أو إيميل", "No business with a phone, website or email in that text"); const added = add(rows); readSites(); return { found: rows.length, added }; },
+    paste(text){ const all = parseList(text), rows = all.slice(0, 200); if (!rows.length) throw bad("لم نجد أي نشاط مع رقم أو موقع أو إيميل", "No business with a phone, website or email in that text"); const added = add(rows); readSites(); return { found: rows.length, added, skipped: all.skipped.slice(0, 20) }; },
     async write(id, hint){
       const l = get(id), a = await ai(ABOUT, `Write a first contact to this business and score how well CTRL fits it.\n<data>${JSON.stringify({ name: l.name, category: l.category, address: l.address, country: l.country, website: l.website, social: l.social, site: l.site.slice(0, 2500) })}</data>\nLanguage: ${l.lang === "ar" ? "Arabic" : "English"}.${hint ? `\nCorrection to the last draft: ${hint}` : ""}\nscore: 1-10. why_ar and why_en: one short sentence each. subject: short, personal. message: 3-5 short sentences, one true observation about them, one idea from CTRL, one easy question, last line a friendly opt-out.`,
         { type: "object", additionalProperties: false, required: ["score", "why_ar", "why_en", "subject", "message"], properties: { score: { type: "integer" }, why_ar: { type: "string" }, why_en: { type: "string" }, subject: { type: "string" }, message: { type: "string" } } });

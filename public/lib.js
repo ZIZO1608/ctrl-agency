@@ -37,6 +37,19 @@ export function upload(url, file, onPart, name = file.name || "file", type = fil
   }).finally(() => { S.sends--; });
 }
 
+/* photos are made smaller on the phone before they travel: quick on weak internet, and the place they were taken is left out */
+export async function shrink(file, max, square = false) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/.test(file.type)) return file;
+  try {
+    const b = await createImageBitmap(file), side = Math.min(b.width, b.height), w = square ? side : b.width, h = square ? side : b.height, k = Math.min(1, max / Math.max(w, h)), c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, (b.width - w) / 2, (b.height - h) / 2, w, h, 0, 0, c.width, c.height); b.close();
+    return (await new Promise((r) => c.toBlob(r, "image/jpeg", 0.86))) || file;
+  } catch { return file; }
+}
+/* pictures, videos and documents as small squares. `del` adds a remove button to the ones you may remove */
+export const tiles = (l, del) => `<div class="fl">${l.map((f) => `<div class="tile"><a href="/api/files/${f.id}" target="_blank" rel="noopener" aria-label="${esc(f.name)}">${f.mime.startsWith("image/") ? `<img src="/api/files/${f.id}" alt="" loading="lazy">` : f.mime.startsWith("video/") ? `<video src="/api/files/${f.id}#t=0.1" preload="metadata" muted playsinline></video>` : `<span class="doc">${icon("file-text")}<bdi>${esc(f.name)}</bdi></span>`}</a>${del && del(f) ? `<button type="button" class="tdel" data-a="tile-del" data-v="${f.id}" aria-label="${esc(`${L("حذف", "Remove")} ${f.name}`)}">${icon("x", "sm")}</button>` : ""}</div>`).join("")}</div>`;
+export const picker = (i, label, ic, accept, many = true, c = "") => `<label class="btn pick ${c}">${icon(ic)}<span>${label}</span><input type="file" ${many ? "multiple" : ""} data-i="${i}" accept="${accept}"></label>`;
+
 /* ---- dates and numbers ---- */
 const loc = () => (S.lang === "ar" ? "ar-SY-u-nu-latn" : "en-GB");
 export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Damascus" });
@@ -71,7 +84,8 @@ const COMMON = /^(كافيه|كافي|مطعم|مقهى|عيادة|بوتيك|ص
 const letter = (n) => { const t = String(n || "").trim().replace(COMMON, "").replace(/^ال(?=\S{2})/, ""); const l = Array.from((t || String(n || "?")).replace(/[\u064B-\u065F\u0670]/g, "").split(/\s+/)[0]); return esc((l[0] || "?").toUpperCase() + (l[1] || "")); };
 export const hue = (i) => `h${(Number(i) || 0) % 9}`;
 export const mark = (i, name, c = "") => `<i class="mk ${hue(i)} ${c}" aria-hidden="true">${letter(name ?? (clientOf(i) || {}).name)}</i>`;
-export const face = (i, c = "") => `<i class="mk p ${hue(i)} ${c}" aria-hidden="true">${letter(user(i))}</i>`;
+const shot = (i) => { const u = S.boot.users.find((x) => x.id === i); return u && u.photo ? `<img src="/api/people/${u.id}/photo?v=${u.photo}" alt="" draggable="false">` : ""; };
+export const face = (i, c = "") => `<i class="mk p ${hue(i)} ${c}" aria-hidden="true">${letter(user(i))}${shot(i)}</i>`;
 export const faces = (l) => `<span class="fcs">${l.map((i) => face(i)).join("")}</span>`;
 const KI = { post: "image", reel: "clapperboard", story: "smartphone", design: "pen-tool", print: "printer", other: "layers" };
 export const kico = (k, c = "sm") => icon(KI[k] || "layers", c);
@@ -107,15 +121,17 @@ export const monthNav = (base, m, ex = "") => `<div class="mnav"><a class="ic" h
 export const bar = (a, b) => `<div class="pg"><bdi dir="ltr">${b ? `${a}/${b}` : a}</bdi>${b && b <= 16 ? frames(a, b) : b ? `<i style="--w:${Math.min(100, (a / b) * 100)}%" class="${a > b ? "over" : ""}"></i>` : ""}</div>`;
 export const table = (heads, rows, empty) => rows.length ? `<div class="tw"><table><thead><tr>${heads.map((h) => (Array.isArray(h) ? `<th class="${h[1]}">${h[0]}</th>` : `<th>${h}</th>`)).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<p class="mute">${empty}</p>`;
 export const link = (url, t) => (/^https?:\/\//.test(url || "") ? `<a class="lk2" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${t || `<bdi>${esc(url.replace(/^https?:\/\/(www\.)?/, "").slice(0, 60))}</bdi>`} ${icon("external-link", "sm")}</a>` : "");
+/* text people typed, with its links made tappable */
+export const rich = (s) => esc(s).replace(/https?:\/\/(?:&#38;|[^\s&])+/g, (u) => { const x = u.match(/[.,،;:!?)\]]+$/), h = x ? u.slice(0, -x[0].length) : u; return `<a class="lk2" href="${h}" target="_blank" rel="noopener noreferrer"><bdi>${h.replace(/^https?:\/\/(www\.)?/, "")}</bdi></a>${x ? x[0] : ""}`; });
 export const wa = (phone, text) => { let p = String(phone || "").replace(/[^\d+]/g, ""); if (p.startsWith("+")) p = p.slice(1); else if (p.startsWith("00")) p = p.slice(2); else if (p.startsWith("09")) p = "963" + p.slice(1); return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
 export const site = () => (S.boot && S.boot.url) || location.origin;
 
 /* ---- messages and dialogs ---- */
 let tt; export const toast = (m) => { const t = $("toast"); t.innerHTML = `<i></i>${esc(m)}`; t.classList.add("on"); if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } /* above an open dialog */ clearTimeout(tt); tt = setTimeout(() => { t.classList.remove("on"); if (t.hidePopover && t.matches(":popover-open")) t.hidePopover(); }, 4500); };
 let lastFocus = null;
-export function dlg(title, html, { wide = false, tools = "" } = {}) {
+export function dlg(title, html, { wide = false, tools = "", cls = "" } = {}) {
   const d = $("dlg"), next = d.open; if (!next) lastFocus = document.activeElement;
-  d.className = wide ? "wide" : ""; d.innerHTML = `<div class="hd"><h2 id="dt" tabindex="-1" autofocus>${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
+  d.className = cls || (wide ? "wide" : ""); d.innerHTML = `<div class="hd"><h2 id="dt" tabindex="-1" autofocus>${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
   S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0; if (next) $("dt").focus({ preventScroll: true });   // the next step of an open window is read out too
 }
 export const closed = { fn: null };

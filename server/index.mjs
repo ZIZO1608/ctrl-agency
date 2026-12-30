@@ -50,6 +50,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   }
   function sendFile(req, res, file, { type, name, inline = true, cache = "private, max-age=3600" }){
     const st = fs.statSync(file, { throwIfNoEntry: false }); if (!st) throw fail(404, "الملف غير موجود|File not found");
+    const tag = `"${path.basename(file)}"`; if (cache === "private, no-cache") { res.setHeader("ETag", tag); if (req.headers["if-none-match"] === tag) { res.setHeader("Cache-Control", cache); res.statusCode = 304; return res.end(); } }   // rights are checked every time, the bytes travel once
     res.setHeader("Content-Type", type); res.setHeader("Cache-Control", cache); res.setHeader("Accept-Ranges", "bytes");
     res.setHeader("Content-Disposition", `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16))}`);
     let start = 0, end = st.size - 1; const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
@@ -95,14 +96,14 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" }); res.write("retry: 3000\n\n"); const l = { res, token: tk }; live.add(l); req.on("close", () => live.delete(l)); return;
     }
     if (p.startsWith("/api/") || p.startsWith("/d/")) {
-      const upload = method === "POST" && /^\/api\/(tasks\/\d+\/files|chat\/\d+\/files|voice)$/.test(p), want = upload ? "UPLOAD" : method === "HEAD" ? "GET" : method;
+      const upload = method === "POST" && /^\/api\/(tasks\/\d+\/files|chat\/\d+\/files|notes\/\d+\/files|me\/photo|me\/work|voice)$/.test(p), want = upload ? "UPLOAD" : method === "HEAD" ? "GET" : method;
       let m; const r = routes.find((x) => x.method === want && (m = x.re.exec(p))); if (!r) throw fail(404, "غير موجود|Not found");
       // a page on another site can't add this header, so it can't act in your name
       if (method !== "GET" && method !== "HEAD" && req.headers["x-ctrl"] !== "1") throw fail(403, "طلب مرفوض|Request refused");
       // the body first: on a slow connection it can take minutes, and rights are checked as they are when it has arrived
       const b = !upload && method !== "GET" && method !== "HEAD" ? await body(req) : {};
       const user = auth.user(tk), who = { ip, device: deviceName(req.headers["user-agent"]), dev: /^[\w-]{20,60}$/.test(cookies[MARK] || "") ? cookies[MARK] : "" };
-      if (user) auth.seen(tk, user, who);
+      if (user) { auth.seen(tk, user, who); if (method === "GET" && !auth.kept(tk)) res.setHeader("X-Keep", "0"); }   // "keep me signed in" was off: nothing stays on this device
       if (r.level === "open") limit("open", 240); else { if (!user) return json(res, 401, { error: "login" }); if (user.must_change && !(p === "/api/me" && method === "PUT")) throw fail(403, "غيّر كلمة السر أولاً|Change your password first", "password"); if ((r.level === "mgmt" && user.level === "employee") || (r.level === "dev" && user.level !== "manager")) throw fail(403, "لا تملك صلاحية لهذا|You don't have access to this"); }
       const cookie = (n, v, age) => res.appendHeader("Set-Cookie", `${n}=${v}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}${age === null ? "" : `; Max-Age=${age}`}`);
       const c = { req, res, p: { ...m.groups }, q: Object.fromEntries(u.searchParams), b, user, token: tk, ip, who, setupOk, limit, // a long upload: whoever was signed out while it ran can't finish it
@@ -111,7 +112,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
         setCookie: (v, keep = true) => cookie(COOKIE, v, v ? (keep ? auth.DAYS * 86400 : null) : 0),
         // a random mark that tells a known device from a new one. It opens nothing
         markDevice(){ if (!who.dev) { who.dev = token(18); cookie(MARK, who.dev, 400 * 86400); } },
-        file(f){ c.sent = true; sendFile(req, res, path.join(dir, "files", f.path), { type: f.mime, name: f.name }); }, download(f, name){ c.sent = true; sendFile(req, res, f, { type: "application/octet-stream", name, inline: false, cache: "no-store" }); },
+        file(f){ c.sent = true; sendFile(req, res, path.join(dir, "files", f.path), { type: f.mime, name: f.name, cache: "private, no-cache" }); }, download(f, name){ c.sent = true; sendFile(req, res, f, { type: "application/octet-stream", name, inline: false, cache: "no-store" }); },
         pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
       const out = method === "POST" && !upload && user && c.b._req ? await once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }

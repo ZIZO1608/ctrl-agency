@@ -48,6 +48,13 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 - Two-step sign-in, signed-in devices and the personal sign-in history are on My account. Everyone's sign-ins and changes are under Settings, Security.
 - **Locked out, and nobody can help?** In Coolify open the app, **Terminal**, and run `node server/reset.mjs <username>`. It prints a one-time link. Add `--no-two` if the phone with the codes is lost too.
 
+## Notes, people pages and the calendar
+
+- A note is private until its owner shares it with chosen people or the whole team. No screen shows private notes to management, but a database backup contains all of them.
+- Several people can write in one note at once (`public/merge.js` puts the texts together, on the screen and on the server). Words the server has not confirmed wait on the device until they are saved.
+- Each person has a page with a photo, a few words, links and work samples. Only they can change it.
+- The calendar is a pad you can pull a month off (`public/pages/pad.js`). Notes with a day show on it as sticky notes.
+
 ## Good to know
 
 - Prices, clients, phone numbers and passwords live in `/data`, never in this repository.

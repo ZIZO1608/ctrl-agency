@@ -145,6 +145,26 @@ CREATE TABLE links (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL UNIQUE REFER
 CREATE TABLE backup_codes (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, hash TEXT NOT NULL, PRIMARY KEY (user_id, hash)) STRICT;
 CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, ok INTEGER NOT NULL, how TEXT NOT NULL, device TEXT NOT NULL, ip TEXT NOT NULL, dev TEXT NOT NULL, at TEXT NOT NULL) STRICT;
 CREATE INDEX logins_user ON logins(user_id, ok, dev);
+`,
+// notes (private, for chosen people, or for the team) and a page for each person
+`CREATE TABLE notes (id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '', color INTEGER, day TEXT, share TEXT NOT NULL DEFAULT 'me' CHECK (share IN ('me','some','team')), can_edit INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by INTEGER REFERENCES users(id), body_at TEXT NOT NULL, body_by INTEGER REFERENCES users(id)) STRICT;
+CREATE INDEX notes_owner ON notes(owner_id); CREATE INDEX notes_share ON notes(share); CREATE INDEX notes_day ON notes(day);
+CREATE TABLE note_people (note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY (note_id, user_id)) STRICT;
+CREATE TABLE note_marks (note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), pinned INTEGER NOT NULL DEFAULT 0, seen TEXT NOT NULL DEFAULT '', PRIMARY KEY (note_id, user_id)) STRICT;
+CREATE TABLE note_items (id INTEGER PRIMARY KEY, note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, done_by INTEGER REFERENCES users(id)) STRICT;
+CREATE INDEX note_items_note ON note_items(note_id);
+CREATE TABLE note_comments (id INTEGER PRIMARY KEY, note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL, at TEXT NOT NULL) STRICT;
+CREATE INDEX note_comments_note ON note_comments(note_id);
+CREATE TABLE note_versions (id INTEGER PRIMARY KEY, note_id INTEGER NOT NULL REFERENCES notes(id) ON DELETE CASCADE, body TEXT NOT NULL, by_id INTEGER REFERENCES users(id), at TEXT NOT NULL) STRICT;
+CREATE INDEX note_versions_note ON note_versions(note_id);
+CREATE TABLE profiles (user_id INTEGER PRIMARY KEY REFERENCES users(id), about TEXT NOT NULL DEFAULT '', skills TEXT NOT NULL DEFAULT '[]', links TEXT NOT NULL DEFAULT '[]', show_phone INTEGER NOT NULL DEFAULT 0, photo TEXT, photo_v INTEGER NOT NULL DEFAULT 0) STRICT;
+ALTER TABLE files ADD COLUMN note_id INTEGER REFERENCES notes(id) ON DELETE CASCADE;
+ALTER TABLE files ADD COLUMN profile_id INTEGER REFERENCES users(id);
+ALTER TABLE tasks ADD COLUMN client_sent_at TEXT;
+ALTER TABLE proposal_lines ADD COLUMN once INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE expenses ADD COLUMN for_month TEXT;
+CREATE INDEX files_note ON files(note_id); CREATE INDEX files_profile ON files(profile_id);
 `];
 
 export const DEFAULTS = {

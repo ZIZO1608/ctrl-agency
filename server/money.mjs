@@ -162,7 +162,7 @@ export function makeMoney(db){
   function report(month){
     const like = month + "-%", s = settings();
     const inc = db.all("SELECT client_id, SUM(total) usd FROM invoices WHERE status='issued' AND COALESCE(month, substr(issued_on,1,7))=? GROUP BY client_id", month);
-    const exp = db.all("SELECT client_id, category, SUM(usd) usd FROM expenses WHERE void=0 AND date LIKE ? GROUP BY client_id, category", like);
+    const exp = db.all("SELECT client_id, category, SUM(usd) usd FROM expenses WHERE void=0 AND COALESCE(for_month, substr(date,1,7))=? GROUP BY client_id, category", month);
     const got = db.one("SELECT COALESCE(SUM(usd),0) s FROM payments WHERE void=0 AND date LIKE ?", like).s;
     const work = db.all("SELECT client_id, SUM(kind='post') posts, SUM(kind='reel') reels, SUM(revisions) revisions, COUNT(*) n FROM tasks WHERE deleted=0 AND stage=4 AND client_id IS NOT NULL AND substr(first_done,1,7)=? GROUP BY client_id", month);
     // measured hours only: timers on tasks, plus the length of each finished shoot for each person there
@@ -182,9 +182,9 @@ export function makeMoney(db){
       const t = db.one("SELECT COALESCE(SUM(kind IN ('post','design')),0) posts, COALESCE(SUM(kind='reel'),0) reels FROM tasks WHERE deleted=0 AND done_by=? AND substr(first_done,1,7)=?", x.id, month);
       const sh = db.one("SELECT COUNT(*) n FROM shoot_crew k JOIN shoots s ON s.id=k.shoot_id WHERE k.user_id=? AND s.status='done' AND s.date LIKE ?", x.id, like).n;
       const due = r.salary + t.posts * r.rate_post + t.reels * r.rate_reel + sh * r.rate_shoot;
-      return { user_id: x.id, active: x.active, posts: t.posts, reels: t.reels, shoots: sh, due, paid: db.one("SELECT COALESCE(SUM(usd),0) s FROM expenses WHERE void=0 AND category='salary' AND payee_id=? AND date LIKE ?", x.id, like).s };
+      return { user_id: x.id, active: x.active, posts: t.posts, reels: t.reels, shoots: sh, due, paid: db.one("SELECT COALESCE(SUM(usd),0) s FROM expenses WHERE void=0 AND category='salary' AND payee_id=? AND COALESCE(for_month, substr(date,1,7))=?", x.id, month).s };
     }).filter((x) => x.active || x.due || x.paid);
-    return { month, income, costs, profit: income - costs, received: got, draws: cats.draw || 0, cats, clients, team, cash: cash() };
+    return { month, income, costs, profit: income - costs, unpaid: team.reduce((a, x) => a + Math.max(0, x.due - x.paid), 0), received: got, draws: cats.draw || 0, cats, clients, team, cash: cash() };
   }
   return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, newRate, typeRate, packLine };
 }
