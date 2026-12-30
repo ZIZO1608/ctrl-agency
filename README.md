@@ -33,13 +33,20 @@ npm test
 - '--entrypoints.https.transport.respondingTimeouts.readTimeout=30m'
 ```
 
-6. Deploy, open the address, enter the setup code, make your account. Then Settings: prices, team.
+6. Deploy, open the address, enter the setup code, make your account. Then follow the short list on Today: agency details, prices, invite the team.
 
 Run only one copy of the container: SQLite has one writer.
 
 ## Questions form
 
 The page is at `/questions`. Anyone can answer it, without an account and even where scripts are blocked. Only the manager can read the answers, under Settings, Developer, where the page can also be closed or given other questions.
+
+## Accounts and signing in
+
+- Management invites people under Settings, Accounts. The system makes a one-time link (7 days) to send on WhatsApp; the person opens it and chooses a password nobody else sees. **New password** makes the same kind of link (24 hours) and signs the account out everywhere.
+- Roles: employee (own work, no prices), admin (everything in the agency), system manager (also leads, the developer page, backups and other managers' accounts).
+- Two-step sign-in, signed-in devices and the personal sign-in history are on My account. Everyone's sign-ins and changes are under Settings, Security.
+- **Locked out, and nobody can help?** In Coolify open the app, **Terminal**, and run `node server/reset.mjs <username>`. It prints a one-time link. Add `--no-two` if the phone with the codes is lost too.
 
 ## Good to know
 

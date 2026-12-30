@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { V, bad, fail, iso, local, addDays, addMonths, monthDays, weekday, token, sha } from "./util.mjs";
-import { hashPassword, goodPassword } from "./auth.mjs";
+import { hashPassword, goodPassword, noPassword } from "./auth.mjs";
 import { render, pdf } from "./docs.mjs";
 import { DEFAULTS } from "./db.mjs";
 import { teamRoutes } from "./team.mjs";
@@ -33,24 +33,62 @@ export function makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, 
     auth.check("setup|" + c.ip, 8);
     if (one("SELECT 1 FROM users")) throw no();
     if (!c.setupOk(txt(c.b.code))) { auth.miss("setup|" + c.ip); throw bad("رمز الإعداد غير صحيح", "The setup code is wrong"); }
-    const pass = await hashPassword(goodPassword(c.b.password)), username = userName(txt(c.b.username));
+    const username = userName(txt(c.b.username)), pass = await hashPassword(goodPassword(c.b.password, username)); c.markDevice();
     return tx(() => { if (one("SELECT 1 FROM users")) throw no();
-      const i = insert("users", { username, name_ar: V.str(c.b.name_ar, "الاسم / Name", { max: 60, req: true }), name_en: V.str(c.b.name_en, "Name", { max: 60, req: true }), level: "manager", jobs: "[]", pass, created_at: iso() });
-      const u = row("users", i); log(u, "setup", "system"); c.setCookie(auth.issue(u)); return { user: me(u) }; });
+      const i = insert("users", { username, name_ar: V.str(c.b.name_ar, "الاسم / Name", { max: 60, req: true }), name_en: V.str(c.b.name_en, "Name", { max: 60, req: true }), level: "manager", jobs: "[]", pass, joined_at: iso(), created_at: iso() });
+      const u = row("users", i); log(u, "setup", "system"); auth.record(i, 1, c.who, "setup"); c.setCookie(auth.issue(u, c.who)); return { user: me(u) }; });
   });
-  on("POST", "/api/login", "open", async (c) => { const r = await auth.login(txt(c.b.username), txt(c.b.password), c.ip); c.setCookie(r.token); log(r.user, "login", "user", r.user.id); return { user: me(r.user) }; });
+  // whoever was signed in on this browser before is signed out for real, not only forgotten by it
+  const swap = (c, t, keep) => { auth.out(c.token); c.setCookie(t, keep); };
+  on("POST", "/api/login", "open", async (c) => {
+    c.markDevice(); const keep = c.b.keep === undefined || !!Number(c.b.keep), r = await auth.login({ username: txt(c.b.username), password: txt(c.b.password), code: txt(c.b.code), keep }, c.who);
+    if (r.need) return { need: r.need }; swap(c, r.token, keep); log(r.user, "login", "user", r.user.id);
+    if (!r.known) notes.notify([r.user.id], { ar: ["دخول من جهاز جديد", `${c.who.device || "جهاز غير معروف"}. إذا لم تكن أنت، غيّر كلمة السر فوراً.`], en: ["Signed in on a new device", `${c.who.device || "Unknown device"}. If this wasn't you, change your password now.`] }, "#/me", "login");
+    if (r.how === "backup") notes.notify([r.user.id], backupNote(left(r.user.id)), "#/me", "login");
+    return { user: me(r.user) };
+  });
+  const backupNote = (n) => ({ ar: ["استُعمل رمز احتياطي", n ? `بقي ${n === 1 ? "رمز واحد" : n === 2 ? "رمزان" : `${n} رموز`}` : "لم يبق شيء، أنشئ رموزاً جديدة"], en: ["A backup code was used", n ? `${n} left` : "None left, make new ones"] });
+  const left = (i) => one("SELECT COUNT(*) n FROM backup_codes WHERE user_id=?", i).n;
+  // the answer is always the same, so nobody learns which usernames exist
+  on("POST", "/api/forgot", "open", (c) => {
+    c.limit("forgot", 5); const u = one("SELECT * FROM users WHERE username=? AND active=1", txt(c.b.username).trim().toLowerCase()); if (!u) return {};
+    const k = `forgot:${u.id}:${local().date}`, n = one("SELECT COUNT(*) n FROM sent_reminders WHERE key LIKE ?", k + ":%").n; if (n >= 3 || one("SELECT 1 FROM sent_reminders WHERE key LIKE ? AND at>?", k + ":%", new Date(Date.now() - 15 * 60e3).toISOString())) return {};
+    run("INSERT OR IGNORE INTO sent_reminders(key,at) VALUES(?,?)", `${k}:${n}`, iso());
+    // only a manager can help a manager. With no other one, the admins at least hear about it, and the link comes from the server (reset.mjs)
+    const l = all("SELECT id,level FROM users WHERE active=1 AND joined_at IS NOT NULL AND id<>? AND level<>'employee'", u.id), m = l.filter((x) => x.level === "manager"), alone = u.level === "manager" && !m.length;
+    notes.notify((u.level === "manager" && m.length ? m : l).map((x) => x.id), { ar: [`${u.name_ar} لا يتذكر كلمة السر`, alone ? "حساب مدير النظام: رابطه يُنشأ من السيرفر فقط" : "تأكد أن الطلب منه، ثم أرسل له رابطاً جديداً"], en: [`${u.name_en} forgot the password`, alone ? "A system manager's account: its link can only be made on the server" : "Check it's really them, then send a new link"] }, `#/settings/team/${u.id}`, `forgot${u.id}`);
+    return {};
+  });
+  // an invitation or a new password: opened with a one-time link. The key travels in the request, not in the address
+  on("POST", "/api/link", "open", (c) => { c.limit("link", 60); return auth.opened(txt(c.b.token)); });
+  on("POST", "/api/link/use", "open", async (c) => {
+    c.limit("linkuse", 40); c.markDevice(); const r = await auth.useLink(txt(c.b.token), { password: c.b.password, code: txt(c.b.code), lang: c.b.lang }, c.who); swap(c, r.token); log(r.user, r.kind === "join" ? "join" : "password", "user", r.user.id); broadcast("settings");
+    if (r.kind === "join") notes.notify(notes.mgmt().filter((x) => x !== r.user.id), { ar: [`${r.user.name_ar} انضم إلى النظام`], en: [`${r.user.name_en} joined the system`] }, "#/settings/team");
+    return { user: me(row("users", r.user.id)) };
+  });
   on("POST", "/api/logout", "open", (c) => { if (c.user && c.b.endpoint) run("DELETE FROM push_subs WHERE endpoint=? AND user_id=?", String(c.b.endpoint), c.user.id); auth.out(c.token); c.setCookie(""); return {}; });
   const userName = (v) => { v = V.str(v, "اسم المستخدم / Username", { max: 30, req: true }).toLowerCase(); if (!/^[a-z0-9._-]{3,30}$/.test(v)) throw bad("اسم المستخدم بالأحرف الإنكليزية والأرقام فقط، 3 على الأقل", "The username takes English letters and numbers, 3 or more"); return v; };
-  const me = (u) => ({ id: u.id, username: u.username, name: names(u), level: u.level, jobs: JSON.parse(u.jobs), lang: u.lang, must_change: !!u.must_change });
+  const me = (u) => ({ id: u.id, username: u.username, name: names(u), level: u.level, jobs: JSON.parse(u.jobs), lang: u.lang, two: !!u.totp, must_change: !!u.must_change });
+  // checking a password takes a moment. If management signed this person out or replaced the password meanwhile, nothing is changed
+  const still = (c) => { const u = auth.user(c.token); if (!u || u.pass !== c.user.pass) throw fail(401, "login"); };
   on("PUT", "/api/me", "staff", async (c) => {
     if (c.b.lang) update("users", c.user.id, { lang: V.one(c.b.lang, ["ar", "en"], "lang") });
-    if (c.b.password) { goodPassword(c.b.password); await auth.verify(c.user, c.b.current); update("users", c.user.id, { pass: await hashPassword(c.b.password), must_change: 0 }); auth.outAll(c.user.id, c.token); log(c.user, "password", "user", c.user.id); }
+    if (c.b.password) { goodPassword(c.b.password, c.user.username); await auth.verify(c.user, c.b.current); if (c.b.current === c.b.password) throw bad("اختر كلمة سر مختلفة عن الحالية", "Choose a different password from the current one"); const pass = await hashPassword(c.b.password); tx(() => { still(c); update("users", c.user.id, { pass, must_change: 0, joined_at: c.user.joined_at || iso() }); run("DELETE FROM links WHERE user_id=?", c.user.id); auth.outAll(c.user.id, c.token); log(c.user, "password", "user", c.user.id); }); }
     return { user: me(row("users", c.user.id)) };
   });
 
+  /* ---- my account: devices, history and two-step ---- */
+  const history = (w, n, ...a) => all(`SELECT l.id,l.user_id,l.ok,l.how,l.device,l.ip,l.at FROM logins l WHERE ${w} ORDER BY l.id DESC LIMIT ${n}`, ...a);
+  on("GET", "/api/me/security", "staff", (c) => ({ two: !!c.user.totp, codes: left(c.user.id), devices: auth.devices(c.user.id, c.token), logins: history("l.user_id=?", 12, c.user.id) }));
+  on("POST", "/api/me/devices/out", "staff", (c) => { if (c.b.all) auth.outAll(c.user.id, c.token); else auth.outOne(c.user.id, txt(c.b.id)); log(c.user, "signout", "user", c.user.id); return {}; });
+  on("POST", "/api/me/two/start", "staff", async (c) => { await auth.verify(c.user, c.b.current); still(c); if (c.user.totp) throw bad("التحقق بخطوتين مفعّل", "Two-step sign-in is already on"); return auth.twoStart(c.user); });
+  on("POST", "/api/me/two/on", "staff", async (c) => { const codes = tx(() => auth.twoOn(c.user, txt(c.b.code))); log(c.user, "two-on", "user", c.user.id); return { codes }; });
+  on("POST", "/api/me/two/off", "staff", async (c) => { await auth.verify(c.user, c.b.current); still(c); auth.twoOff(c.user.id); log(c.user, "two-off", "user", c.user.id); return {}; });
+  on("POST", "/api/me/two/codes", "staff", async (c) => { await auth.verify(c.user, c.b.current); still(c); if (!c.user.totp) throw no(); return { codes: tx(() => auth.codes(c.user.id)) }; });
+
   /* ---- what every screen needs ---- */
   on("GET", "/api/boot", "staff", (c) => {
-    const u = c.user, b = boss(u), s = db.settings(); auth.renew(c.token); c.setCookie(c.token);
+    const u = c.user, b = boss(u), s = db.settings(); c.setCookie(c.token, auth.renew(c.token));
     return { user: me(u), today: local().date, ms: Date.now(), users: all("SELECT id,name_ar,name_en,level,jobs,active FROM users ORDER BY id").map((x) => ({ id: x.id, name: names(x), level: x.level, jobs: JSON.parse(x.jobs), active: !!x.active })),
       clients: all("SELECT * FROM clients ORDER BY active DESC, name").map((x) => (b ? { id: x.id, name: x.name, active: x.active, phone: x.phone, lang: x.lang } : { id: x.id, name: x.name, active: x.active })),
       ...(b ? { settings: s, packages: all("SELECT * FROM packages ORDER BY price"), services: all("SELECT * FROM services ORDER BY id"), prints: all("SELECT * FROM print_items ORDER BY id") } : {}),
@@ -77,7 +115,7 @@ export function makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, 
     const ask = all(`SELECT s.* FROM shoots s WHERE s.status='planned' AND (s.date<?1 OR (s.date=?1 AND s.end<=?2))${mine} ORDER BY s.date,s.start LIMIT 20`, t.date, t.time);
     return { date: t.date, shot: one(`SELECT COUNT(*) n FROM shoots s WHERE s.status='done' AND s.date=?${mine}`, t.date).n, ask: shootsOut(ask), shoots: shootsOut(all(`SELECT s.* FROM shoots s WHERE s.status='planned' AND s.date>=? AND s.date<=?${mine} ORDER BY s.date,s.start`, t.date, addDays(t.date, 7))).filter((s) => !ask.some((a) => a.id === s.id)),
       tasks: tasks("t.assignee_id=? AND t.stage<2", u.id), review: b ? tasks("t.stage=2") : [], waiting: b ? tasks("t.stage=3") : [],
-      winner: cheer.winner(), shout: cheer.last(), ...(b ? { late_all: one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND due<?", t.date).n, attention: attention(t), drafts: one("SELECT COUNT(*) n FROM invoices WHERE status='draft'").n, plan: one("SELECT COUNT(*) n FROM plan_items WHERE task_id IS NULL AND month>=?", t.month).n, late: money.invoices("i.status='issued' AND i.due<?", t.date).filter((i) => i.open > 0).map((i) => ({ id: i.id, client: i.client, open: i.open, due: i.due })) } : {}) };
+      winner: cheer.winner(), shout: cheer.last(), ...(b ? { steps: firstSteps(u), late_all: one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND due<?", t.date).n, attention: attention(t), drafts: one("SELECT COUNT(*) n FROM invoices WHERE status='draft'").n, plan: one("SELECT COUNT(*) n FROM plan_items WHERE task_id IS NULL AND month>=?", t.month).n, late: money.invoices("i.status='issued' AND i.due<?", t.date).filter((i) => i.open > 0).map((i) => ({ id: i.id, client: i.client, open: i.open, due: i.due })) } : {}) };
   });
 
   /* ---- tasks: 0 reference, 1 in progress, 2 review, 3 with the client, 4 done ---- */
@@ -358,7 +396,8 @@ export function makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, 
   on("PUT", "/api/lists/:list/:id", "mgmt", (c) => { const t = tableOf(c.p.list); row(t, id(c)); update(t, id(c), { ...LISTS[c.p.list](c.b), active: c.b.active === undefined ? 1 : bool(c.b.active) }); log(c.user, "edit", c.p.list, id(c)); broadcast("settings"); return {}; });
 
   /* ---- team ---- */
-  on("GET", "/api/users", "mgmt", () => all("SELECT * FROM users ORDER BY active DESC,id").map((u) => ({ ...me(u), active: !!u.active, phone: u.phone, salary: u.salary, rate_post: u.rate_post, rate_reel: u.rate_reel, rate_shoot: u.rate_shoot, devices: one("SELECT COUNT(*) n FROM push_subs WHERE user_id=?", u.id).n })));
+  on("GET", "/api/users", "mgmt", () => all("SELECT * FROM users ORDER BY active DESC,id").map((u) => ({ ...me(u), active: !!u.active, phone: u.phone, salary: u.salary, rate_post: u.rate_post, rate_reel: u.rate_reel, rate_shoot: u.rate_shoot, devices: one("SELECT COUNT(*) n FROM push_subs WHERE user_id=?", u.id).n,
+    status: !u.active ? "off" : u.joined_at ? "active" : "invited", link: (one("SELECT expires FROM links WHERE user_id=? AND expires>?", u.id, Date.now()) || {}).expires || null, seen: one("SELECT MAX(seen) s FROM sessions WHERE user_id=?", u.id).s || one("SELECT MAX(at) s FROM logins WHERE user_id=? AND ok=1", u.id).s })));
   const teamIn = (b) => ({ username: userName(b.username), name_ar: V.str(b.name_ar, "الاسم بالعربي / Arabic name", { max: 60, req: true }), name_en: V.str(b.name_en, "الاسم بالإنكليزي / English name", { max: 60, req: true }), level: V.one(b.level, ["admin", "manager", "employee"], "الصلاحية / Access"), jobs: JSON.stringify([...new Set((Array.isArray(b.jobs) ? b.jobs : []).filter((j) => JOBS.includes(j)))]), phone: V.phone(b.phone, "الهاتف / Phone"), salary: V.cents(b.salary, "الراتب / Salary", { req: false }), rate_post: V.cents(b.rate_post, "أجر البوست / Per post", { req: false }), rate_reel: V.cents(b.rate_reel, "أجر الريل / Per reel", { req: false }), rate_shoot: V.cents(b.rate_shoot, "أجر التصوير / Per shoot", { req: false }) });
   // pay is kept with the month it starts from, so old reports don't change after a raise or when someone leaves
   const PAY = ["salary", "rate_post", "rate_reel", "rate_shoot"];
@@ -370,12 +409,29 @@ export function makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, 
     if (!active) put(addMonths(m, 1), [0, ...v.slice(1)]);
   }
   const uniq = (fn) => { try { return fn(); } catch (e) { if (/UNIQUE/.test(e.message)) throw bad("اسم المستخدم مستعمل", "That username is taken"); throw e; } };
-  const temp = () => token(9).replace(/[-_]/g, "x");
   // only the manager can make, change or remove a manager
   const guard = (u, level) => { if (level === "manager" && u.level !== "manager") throw no(); };
-  on("POST", "/api/users", "mgmt", async (c) => { const r = teamIn(c.b); guard(c.user, r.level); const p = temp(), pass = await hashPassword(p), nid = uniq(() => tx(() => { const i = insert("users", { ...r, pass, must_change: 1, created_at: iso() }); setPay(i, r); return i; })); log(c.user, "create", "user", nid, r.name_en); broadcast("settings"); return { id: nid, password: p }; });
-  on("PUT", "/api/users/:id", "mgmt", (c) => tx(() => { const u = row("users", id(c)), r = teamIn(c.b), active = c.b.active === undefined ? u.active : bool(c.b.active); guard(c.user, u.level); guard(c.user, r.level); if (u.id === c.user.id && (r.level !== u.level || !active)) throw bad("لا يمكنك تغيير صلاحيتك أو إيقاف حسابك", "You can't change your own access or switch yourself off"); uniq(() => update("users", u.id, { ...r, active })); setPay(u.id, r, !!active, !!u.active); if (!active || r.level !== u.level) auth.outAll(u.id); if (!active) run("DELETE FROM push_subs WHERE user_id=?", u.id); log(c.user, "edit", "user", u.id, r.name_en); broadcast("settings"); return {}; }));
-  on("POST", "/api/users/:id/reset", "mgmt", async (c) => { const u = row("users", id(c)); guard(c.user, u.level); if (u.id === c.user.id) throw bad("غيّر كلمة سرك من صفحتك", "Change your own password from your page"); const p = temp(); update("users", u.id, { pass: await hashPassword(p), must_change: 1 }); auth.outAll(u.id); log(c.user, "reset", "user", u.id, u.name_en); return { password: p }; });
+  const other = (c) => { const u = row("users", id(c)); guard(c.user, u.level); if (u.id === c.user.id) throw bad("هذا حسابك، غيّره من صفحة حسابي", "This is your account, change it on My account"); return u; };
+  // a new person gets a one-time link and chooses the password alone. Nobody else ever knows it
+  // a page left open since before invitations expects a password in the answer: it has to reload first
+  const old = () => fail(409, "تحدّث النظام. أعد تحميل الصفحة ثم جرّب مرة ثانية.|The system was updated. Reload the page and try again.");
+  on("POST", "/api/users/:id/reset", "mgmt", () => { throw old(); });
+  // async, although nothing waits: the answer holds a link, so it must not be stored for repeats (see once() in index.mjs)
+  on("POST", "/api/users", "mgmt", async (c) => { if (!c.b.invite) throw old(); const r = teamIn(c.b), pass = noPassword(); guard(c.user, r.level); return uniq(() => tx(() => { const i = insert("users", { ...r, pass, lang: V.one(c.b.lang, ["ar", "en"], "lang", "ar"), created_at: iso() }); setPay(i, r); log(c.user, "create", "user", i, r.name_en); broadcast("settings"); return { id: i, link: auth.link(row("users", i), c.user) }; })); });
+  on("PUT", "/api/users/:id", "mgmt", (c) => tx(() => { const u = row("users", id(c)), r = teamIn(c.b), active = c.b.active === undefined ? u.active : bool(c.b.active); guard(c.user, u.level); guard(c.user, r.level); if (u.id === c.user.id && (r.level !== u.level || !active)) throw bad("لا يمكنك تغيير صلاحيتك أو إيقاف حسابك", "You can't change your own access or switch yourself off"); uniq(() => update("users", u.id, { ...r, active })); setPay(u.id, r, !!active, !!u.active); if (!active || r.level !== u.level) { auth.outAll(u.id); auth.dropLinks(u.id); } if (!active) run("DELETE FROM push_subs WHERE user_id=?", u.id); log(c.user, "edit", "user", u.id, r.name_en); broadcast("settings"); return {}; }));
+  // a new link: the invitation again, or a new password. The old password and every signed-in device stop at once. (async: the answer holds a key, so it is never kept in the requests table)
+  on("POST", "/api/users/:id/link", "mgmt", async (c) => { const u = other(c); if (!u.active) throw bad("الحساب متوقف. شغّله أولاً.", "This account is off. Turn it on first."); return tx(() => { const l = auth.link(u, c.user); if (l.kind === "reset" || u.must_change) { update("users", u.id, { pass: noPassword(), must_change: 0 }); auth.outAll(u.id); } log(c.user, l.kind === "reset" ? "reset" : "invite", "user", u.id, u.name_en); broadcast("settings"); return l; }); });
+  on("POST", "/api/users/:id/out", "mgmt", (c) => { const u = other(c); auth.outAll(u.id); log(c.user, "signout", "user", u.id, u.name_en); broadcast("settings"); return {}; });
+  on("POST", "/api/users/:id/two-off", "mgmt", (c) => { const u = other(c); auth.twoOff(u.id); log(c.user, "two-off", "user", u.id, u.name_en); notes.notify([u.id], { ar: ["أُوقف التحقق بخطوتين لحسابك", `أوقفه ${c.user.name_ar}`], en: ["Two-step sign-in was turned off for your account", `By ${c.user.name_en}`] }, "#/me"); broadcast("settings"); return {}; });
+  // sign-ins and changes. Leads and backups belong to the manager, so only the manager sees them here
+  on("GET", "/api/security", "mgmt", (c) => ({ logins: history("1=1", 150), activity: all(`SELECT id,user_id,who,action,entity,entity_id,detail,at FROM activity WHERE action<>'login' ${c.user.level === "manager" ? "" : "AND entity NOT IN ('lead','form','backup','system')"} ORDER BY id DESC LIMIT 200`) }));
+  // the first steps of a new system. Shown on Today until all are done or closed
+  on("POST", "/api/start/close", "mgmt", (c) => { db.setKv(`start_off:${c.user.id}`, 1); return {}; });
+  const firstSteps = (u) => {
+    if (db.getKv(`start_off:${u.id}`)) return null; const s = db.settings(), any = (q, ...a) => !!one(q, ...a);
+    const l = [["agency", !!(s.phone || s.email)], ["prices", any("SELECT 1 FROM packages WHERE active=1 AND price>0") || any("SELECT 1 FROM services WHERE active=1 AND price>0")], ["team", any("SELECT 1 FROM users WHERE id<>? AND active=1", u.id)], ["client", any("SELECT 1 FROM clients")], ["push", any("SELECT 1 FROM push_subs WHERE user_id=?", u.id)], ["two", !!u.totp]];
+    return l.every((x) => x[1]) ? null : l.map(([k, done]) => ({ k, done }));
+  };
 
   /* ---- leads: manager only ---- */
   on("GET", "/api/leads", "dev", () => ({ rows: all("SELECT id,name,category,address,country,website,social,phone,email,map,score,why,status,via,contacted_at,follow_on,notes,lang,subject,message,offer,client_id FROM leads ORDER BY (status='new') DESC, score DESC, id DESC LIMIT 3000"), suggestions: leads.suggestions, searches: one("SELECT COUNT(*) n FROM lead_searches WHERE date=?", local().date).n }));
@@ -390,7 +446,7 @@ export function makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, 
   /* the questions form: answered at /questions */
   on("POST", "/api/form", "dev", (c) => { if (c.b.first) form.reset(); else form.load(c.b); log(c.user, "load", "form"); broadcast("settings"); return {}; });
   on("DELETE", "/api/form", "dev", (c) => tx(() => { form.close(); log(c.user, "delete", "form"); broadcast("settings"); return {}; }));
-  on("GET", "/api/dev", "dev", () => { let disk = null; try { const s = fs.statfsSync(db.dir); disk = { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch {} return { errors: all("SELECT * FROM errors ORDER BY id DESC LIMIT 100"), activity: all("SELECT * FROM activity ORDER BY id DESC LIMIT 200"), backups: fs.existsSync(bdir) ? fs.readdirSync(bdir).filter((x) => x.endsWith(".db")).sort().reverse().map((n) => ({ name: n, size: fs.statSync(path.join(bdir, n)).size })) : [], disk, data: size(db.dir), files: size(path.join(db.dir, "files")), uptime: Math.round(process.uptime()), node: process.version, devices: all("SELECT u.name_en name, COUNT(s.endpoint) n FROM users u LEFT JOIN push_subs s ON s.user_id=u.id WHERE u.active=1 GROUP BY u.id"), form: form.get() && { title: form.get().title, n: form.get().questions.length }, answers: form.answers(), url: publicUrl, ai: leads.aiOn, mail: leads.mailOn }; });
+  on("GET", "/api/dev", "dev", () => { let disk = null; try { const s = fs.statfsSync(db.dir); disk = { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch {} return { errors: all("SELECT * FROM errors ORDER BY id DESC LIMIT 100"), backups: fs.existsSync(bdir) ? fs.readdirSync(bdir).filter((x) => x.endsWith(".db")).sort().reverse().map((n) => ({ name: n, size: fs.statSync(path.join(bdir, n)).size })) : [], disk, data: size(db.dir), files: size(path.join(db.dir, "files")), uptime: Math.round(process.uptime()), node: process.version, devices: all("SELECT u.name_en name, COUNT(s.endpoint) n FROM users u LEFT JOIN push_subs s ON s.user_id=u.id WHERE u.active=1 GROUP BY u.id"), form: form.get() && { title: form.get().title, n: form.get().questions.length }, answers: form.answers(), url: publicUrl, ai: leads.aiOn, mail: leads.mailOn }; });
   on("POST", "/api/dev/backup", "dev", (c) => { jobs.backup(); log(c.user, "backup", "system"); return {}; });
   on("GET", "/api/dev/backup/:name", "dev", (c) => { const n = decodeURIComponent(c.p.name); if (!/^ctrl-\d{4}-\d\d-\d\d$/.test(n) || !fs.existsSync(path.join(bdir, n + ".db"))) throw nf(); log(c.user, "download", "backup", null, n); return c.download(path.join(bdir, n + ".db"), n + ".db"); });
   on("POST", "/api/dev/errors/clear", "dev", () => { run("DELETE FROM errors"); return {}; });

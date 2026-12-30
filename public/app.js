@@ -1,6 +1,7 @@
 /* The frame around the screens: login, menu, addresses, live updates, reminders bar. */
-import { S, $, L, esc, boss, dev, get, post, put, hooks, icon, ib, btn, fld, form, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, clock, two, Oops, api, JOB, pair, face, CR } from "/lib.js";
+import { S, $, L, esc, boss, dev, get, post, hooks, icon, btn, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, Oops, api, face } from "/lib.js";
 import { find, wire } from "/cmd.js";
+import { D, door, doors, keyIn, linkIn, openLink } from "/door.js";
 import "/pages/work.js";
 import "/pages/clients.js";
 import "/pages/money.js";
@@ -9,40 +10,32 @@ import "/pages/chat.js";
 import "/pages/leads.js";
 import "/pages/settings.js";
 import "/pages/team.js";
+import "/pages/account.js";
 
 const V = { page: null, args: [], base: "", data: null, seq: 0 };
 const lang = () => { document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === "ar" ? "rtl" : "ltr"; localStorage.setItem("lang", S.lang); };
 const plain = (on) => document.body.classList.toggle("plain", on);
 
-/* ---- before login ---- */
-function door(html, title) { plain(true); shut(); $("side").innerHTML = $("top").innerHTML = $("bot").innerHTML = $("bars").innerHTML = ""; $("view").innerHTML = `<div class="door"><div class="logo"><span class="fr1">${CR}CTRL</span></div><h1>${title}</h1>${html}<p><button type="button" class="lk2" data-a="door-lang">${L("English", "العربية")}</button></p></div>`; }
-const pass = (name, label, ac) => fld(name, label, { type: "password", req: true, ex: `autocomplete="${ac}" minlength="8" maxlength="200"` });
-let where = "login";
-function doors(w) {
-  where = w;
-  if (w === "setup") door(form("setup", `<p class="mute">${L("أول مرة: أنشئ حسابك. بعدها تضيف الفريق من الإعدادات.", "First time: make your account. You add the team later in Settings.")}</p>${fld("code", L("رمز الإعداد", "Setup code"), { req: true, ex: 'autocomplete="off" dir="ltr"' })}${pair(fld("name_ar", L("اسمك بالعربي", "Your name in Arabic"), { req: true }), fld("name_en", L("اسمك بالإنكليزي", "Your name in English"), { req: true }))}${fld("username", L("اسم المستخدم", "Username"), { req: true, ex: 'autocomplete="username" autocapitalize="none"' })}${pass("password", L("كلمة السر (8 أحرف على الأقل)", "Password (8 characters or more)"), "new-password")}`, L("ابدأ", "Start")), L("تجهيز النظام", "Set up the system"));
-  else if (w === "change") door(form("newpass", `<p class="mute">${L("دخلت بكلمة سر مؤقتة. اختر كلمة سر خاصة بك.", "You used a temporary password. Choose your own.")}</p>${pass("current", L("كلمة السر المؤقتة", "Temporary password"), "current-password")}${pass("password", L("كلمة السر الجديدة", "New password"), "new-password")}`, L("حفظ", "Save")), L("كلمة سر جديدة", "New password"));
-  else door(form("login", `${fld("username", L("اسم المستخدم", "Username"), { req: true, ex: 'autocomplete="username" autocapitalize="none" spellcheck="false"' })}${pass("password", L("كلمة السر", "Password"), "current-password")}`, L("دخول", "Log in")), L("تسجيل الدخول", "Log in"));
-}
-A["door-lang"] = () => { S.lang = S.lang === "ar" ? "en" : "ar"; lang(); doors(where); };
-F.setup = async (b) => { await post("/setup", b); await enter(); };
-F.login = async (b) => { await post("/login", b); await enter(); };
-F.newpass = async (b) => { await put("/me", b); await enter(); };
-hooks.login = () => { V.seq++; if (!S.boot && where === "login" && document.body.classList.contains("plain")) return; S.boot = null; V.page = V.data = null; V.base = ""; S.vd = false; nav.own = nav.want = false; stopLive(); forget(); endTour(); if ($("cmd").open) $("cmd").close(); doors("login"); };
+/* ---- before login: the screens are in door.js ---- */
+D.clear = shut; D.lang = lang; D.step = () => { history.replaceState({ i: nav.i }, "", location.href); step(location.href); };
+D.fail = (e) => { if (e.code === "login") return; D.at = ""; door(`<p class="dnote">${esc(e.message)}</p>${btn("reload", "", L("جرّب مرة ثانية", "Try again"), "p")}`, "CTRL"); };
+hooks.login = () => { V.seq++; if (!S.boot && D.at !== "change" && document.body.classList.contains("plain")) return; S.boot = null; V.page = V.data = null; V.base = ""; S.vd = false; nav.own = nav.want = false; stopLive(); forget(); endTour(); if ($("cmd").open) $("cmd").close(); doors("login"); };
 /* a running tour, or its menu, goes away with the login and with the Back button */
 const touring = () => { const T = window.SiteTour; return !!(T && T.state && T.state.open); };
 const endTour = () => { if (touring()) { window.SiteTour.stop(); window.SiteTour.destroy(); } S.tour = false; };
 const forget = () => { if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage("forget"); };
 A.logout = async () => {
-  if (!(await ask(L("تسجيل الخروج من هذا الجهاز؟", "Log out on this device?"), L("خروج", "Log out")))) return;
+  if (!(await ask(L("تسجيل الخروج من هذا الجهاز؟", "Sign out on this device?"), L("خروج", "Sign out")))) return;
   let endpoint; try { const r = await navigator.serviceWorker.getRegistration(), s = r && (await r.pushManager.getSubscription()); if (s) { endpoint = s.endpoint; } } catch {}
   await post("/logout", { endpoint }); S.boot = null; endTour(); stopLive(); forget(); V.page = V.data = null; V.base = ""; S.vd = false; history.replaceState({ i: nav.i }, "", "/"); doors("login");
 };
+D.enter = enter;
 async function enter() {
+  const key = keyIn(); if (key) return openLink(key);
   const st = await get("/state");
   if (st.setup) return doors("setup"); if (!st.user) return doors("login");
   S.lang = st.user.lang; lang(); if (st.user.must_change) return doors("change");
-  await refresh.boot(); plain(false); live(); await start(); route(); resub(); try { if (sessionStorage.getItem("siteTour.run")) tourOn().catch(() => {}); } catch {}
+  await refresh.boot(); plain(false); $("view").className = "view"; live(); await start(); route(); resub(); try { if (sessionStorage.getItem("siteTour.run")) tourOn().catch(() => {}); } catch {}
 }
 
 /* a phone that already allowed notifications keeps getting them after a new login */
@@ -65,7 +58,7 @@ let tourJs = null;
 const tourOn = () => (tourJs ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/tour/site-tour.js"; s.onload = ok; s.onerror = () => { tourJs = null; s.remove(); no(new Oops(L("لم تُفتح الجولة، تأكد من الإنترنت", "The tour didn't open, check your internet"))); }; document.head.append(s); })).then(() => import("/tour/tours.js")).then((m) => m.ready());
 A.tour = async (id) => { if ($("dlg").open) { if (!(await leave())) return; shut(); await calm(); } if (S.vd) { if (!(await sure())) return; await draw(true); } toured(); const T = await tourOn(); if (!S.boot) return; id ? T.start(id) : T.menu(); };
 const tkey = () => `toured:${S.boot.user.id}`, toured = () => { try { localStorage.setItem(tkey(), "1"); } catch {} const e = $("newhere"); if (e) e.remove(); };
-A["tour-no"] = toured; S.newHere = () => { try { return !localStorage.getItem(tkey()); } catch { return false; } };
+A["tour-no"] = () => { toured(); if (V.base === "today") refresh.page(); }; S.newHere = () => { try { return !localStorage.getItem(tkey()); } catch { return false; } };
 A.find = () => find(items); wire((f) => run(document.createElement("i"), f));
 // the letter's place on the keyboard, so it also works while typing Arabic
 document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK" && S.boot) { e.preventDefault(); if (touring()) return; $("cmd").open ? $("cmd").close() : A.find(); } });
@@ -116,9 +109,10 @@ hooks.go = async (h) => {
   return route();
 };
 addEventListener("popstate", async () => {
+  if (linkIn()) return location.reload();   // an invitation pasted into a tab that is already open
+  if (!S.boot && !nav.skip) { nav.i = (history.state && history.state.i) || 0; return D.back(); }
   let to = history.state && history.state.i; if (to == null) history.replaceState({ i: to = nav.i + 1 }, "", location.hash || "#/today");
   const d = to - nav.i; if (nav.skip) { nav.i = to; nav.skip = false; if (nav.want) { nav.want = false; step(back(), 1); } return; }
-  if (!S.boot) { nav.i = to; return; }
   for (const k of ["ask", "cmd"]) if ($(k).open) { $(k).close(""); if (d) jump(-d); return; }
   if (d < 0 && touring()) { endTour(); jump(-d); return; }
   const open = $("dlg").open, typed = open ? S.dirty : S.vd && location.hash !== back() && !isOver(location.hash);
@@ -153,7 +147,7 @@ async function draw(top, live = false) {
     const kept = top ? [] : [...view.querySelectorAll("form[data-touched]")].filter((x) => x !== S.sending).map((x) => [x.dataset.f, x.dataset.req, [...x.elements].map((e) => [e.name, e.type === "checkbox" ? e.checked : e.value])]);
     const y = view.scrollTop, f = document.activeElement, key = !top && f && view.contains(f) && (f.id || (f.dataset && f.dataset.a && `[data-a="${f.dataset.a}"][data-v="${CSS.escape(f.dataset.v || "")}"]`));
     if (!top && pg.patch && pg.patch(data)) return head(pg, data);
-    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); head(pg, data); if (pg.after) pg.after(data, top);
+    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); head(pg, data); if (pg.after) pg.after(data, V.args);
     for (const [n, req, l] of kept) { const x = view.querySelector(`form[data-f="${n}"]`); if (!x || x.elements.length !== l.length) continue; x.dataset.touched = 1; if (req) x.dataset.req = req; l.forEach(([k, v], i) => { const e = x.elements[i]; if (e.name !== k || e.type === "file") return; if (e.type === "checkbox") e.checked = v; else e.value = v; }); }
     if (!top) S.vd = !!view.querySelector("form[data-touched]:not([data-f=lead-find])");
     view.scrollTop = top ? 0 : y; const tb = view.querySelector(".tabs [aria-current]"); if (tb && tb.parentElement.scrollWidth > tb.parentElement.clientWidth) tb.scrollIntoView({ block: "nearest", inline: "center" }); if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }
@@ -237,4 +231,4 @@ addEventListener("error", (e) => report(e.error || e)); addEventListener("unhand
 let newer = false;
 function renew() { if (!newer || S.sends || S.rec || $("dlg").open || S.dirty || S.vd || $("ask").open || $("cmd").open || S.tour || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value)) return false; newer = false; location.reload(); return true; }
 if ("serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) { newer = true; if (document.hidden) renew(); } }); navigator.serviceWorker.register("/sw.js").catch(() => {}); setInterval(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {}), 30 * 60e3); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) go(e.data.go); }); }
-lang(); enter().catch((e) => { door(`<p>${esc(e.message)}</p>${btn("reload", "", L("جرّب مرة ثانية", "Try again"), "p")}`, "CTRL"); }); A.reload = () => location.reload();
+lang(); enter().catch(D.fail); A.reload = () => location.reload();

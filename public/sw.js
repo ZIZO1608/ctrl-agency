@@ -1,10 +1,16 @@
 /* Opens the system on weak internet: the app itself, plus the last seen copy of today, tasks, calendar and shoots. Also shows notifications. */
 // the server replaces app-dev with a name made from the files, so an update swaps all of them together
 const APP = "app-dev", DATA = "data";
-const SHELL = ["/", "/app.css", "/fonts.css", "/app.js", "/lib.js", "/icons.js", "/cmd.js", "/pages/work.js", "/pages/clients.js", "/pages/money.js", "/pages/reports.js", "/pages/chat.js", "/pages/leads.js", "/pages/settings.js", "/pages/team.js", "/client.js", "/client.css", "/accept.js", "/icon-192.png", "/manifest.webmanifest", ...["arabic", "latin"].flatMap((s) => [400, 500, 600].map((w) => `/fonts/plex-${s}-${w}.woff2`)), "/fonts/archivo-black.woff2", "/fonts/kufam-arabic-700.woff2", "/fonts/kufam-latin-700.woff2", "/tour/site-tour.js", "/tour/tours.js"];
+const SHELL = ["/", "/app.css", "/fonts.css", "/app.js", "/lib.js", "/icons.js", "/cmd.js", "/door.js", "/easy.js", "/pages/work.js", "/pages/clients.js", "/pages/money.js", "/pages/reports.js", "/pages/chat.js", "/pages/leads.js", "/pages/settings.js", "/pages/team.js", "/pages/account.js", "/client.js", "/client.css", "/accept.js", "/icon-192.png", "/manifest.webmanifest", ...["arabic", "latin"].flatMap((s) => [400, 500, 600].map((w) => `/fonts/plex-${s}-${w}.woff2`)), "/fonts/archivo-black.woff2", "/fonts/kufam-arabic-700.woff2", "/fonts/kufam-latin-700.woff2", "/tour/site-tour.js", "/tour/tours.js"];
 const KEEP = /^\/api\/(state|boot|today|tasks|tasks\/\d+|calendar|shoots\/\d+|refs)$/;
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
-self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== APP && x !== DATA).map((x) => caches.delete(x)))).then(() => self.clients.claim())); });
+self.addEventListener("activate", (e) => { e.waitUntil((async () => {
+  const old = (await caches.keys()).filter((x) => x !== APP && x !== DATA); let early = false;
+  // a version from before invitations (it has no door.js) shows a link as the plain sign-in page: open the link again with this one
+  for (const x of old) { if (!(await caches.match("/door.js", { cacheName: x }))) early = true; await caches.delete(x); }
+  await self.clients.claim(); if (!early) return;
+  for (const w of await self.clients.matchAll({ type: "window" })) if (/\/#\/(join|reset)\//.test(w.url)) w.navigate(w.url.replace("/#", "/?v=2#")).catch(() => {});   // not awaited: the page waits for this step to end
+})()); });
 const slow = (ms) => new Promise((_, no) => setTimeout(() => no(new Error("slow")), ms));
 async function net(req, key, ms){
   const c = await caches.open(DATA), old = await c.match(key);

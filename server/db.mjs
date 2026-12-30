@@ -130,6 +130,21 @@ CREATE TABLE requests (key TEXT PRIMARY KEY, sent TEXT NOT NULL, answer TEXT NOT
 UPDATE tasks SET done_by=assignee_id WHERE first_done IS NOT NULL;
 `,
 `CREATE TABLE form_answers (id INTEGER PRIMARY KEY, who TEXT NOT NULL, answers TEXT NOT NULL, at TEXT NOT NULL) STRICT;
+`,
+// accounts: invitation links, two-step codes, signed-in devices and the sign-in history
+`ALTER TABLE users ADD COLUMN joined_at TEXT;                 -- empty until the person has chosen a password of their own
+ALTER TABLE users ADD COLUMN totp TEXT;                      -- the key shared with the phone app, when two-step is on
+ALTER TABLE users ADD COLUMN totp_step INTEGER NOT NULL DEFAULT 0;
+UPDATE users SET joined_at=created_at WHERE must_change=0;
+ALTER TABLE sessions ADD COLUMN device TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN ip TEXT NOT NULL DEFAULT '';
+ALTER TABLE sessions ADD COLUMN seen TEXT;
+ALTER TABLE sessions ADD COLUMN keep INTEGER NOT NULL DEFAULT 1;
+UPDATE sessions SET seen=created_at;
+CREATE TABLE links (hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK (kind IN ('join','reset')), expires INTEGER NOT NULL, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
+CREATE TABLE backup_codes (user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, hash TEXT NOT NULL, PRIMARY KEY (user_id, hash)) STRICT;
+CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, ok INTEGER NOT NULL, how TEXT NOT NULL, device TEXT NOT NULL, ip TEXT NOT NULL, dev TEXT NOT NULL, at TEXT NOT NULL) STRICT;
+CREATE INDEX logins_user ON logins(user_id, ok, dev);
 `];
 
 export const DEFAULTS = {

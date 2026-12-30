@@ -46,7 +46,8 @@ export const tours = () => [
   ] },
   { id: "settings", path: "#/settings/prices", roles: MG, title: { ar: "الإعدادات", en: "Settings" }, description: { ar: "الأسعار وحسابات الفريق", en: "Prices and team accounts" }, steps: [
     step("tab-prices", "الأسعار", "الباقات والخدمات والمطبوعات. منها تُملأ الفواتير والعروض والحاسبات.", "Prices", "Packages, services and print items. Invoices, proposals and the calculators use them."),
-    step("tab-team", "حسابات الفريق", "أضف الشخص وحدد عمله وأجره، فتحصل على كلمة سر مؤقتة ترسلها له.", "Team accounts", "Add a person with their jobs and pay. You get a temporary password to send them.", { path: "#/settings/team" }),
+    step("tab-team", "حسابات الفريق", "أرسل دعوة لكل شخص، فيختار كلمة سره بنفسه. من هنا أيضاً تغيّر دوره أو توقف حسابه.", "Team accounts", "Send each person an invitation and they choose their own password. You also change their role or switch the account off here.", { path: "#/settings/team" }),
+    step("tab-security", "الأمان", "ترى هنا من دخل ومن أي جهاز، وآخر التغييرات في النظام.", "Security", "See who signed in and from which device, and the latest changes in the system.", { path: "#/settings/security" }),
     step("tab-agency", "معلومات الوكالة", "الاسم والهاتف والعنوان كما تظهر على الفواتير والعروض.", "Agency details", "The name, phone and address as they appear on invoices and proposals.", { path: "#/settings/agency" })
   ] }
 ];

@@ -16,7 +16,7 @@ export const hooks = { login() {}, net() {}, opened() {}, closed() {}, go() {} }
 async function read(r) {
   const j = await r.json().catch(() => ({}));
   if (r.ok) return j;
-  if (r.status === 401 && j.error === "login") { hooks.login(); throw new Oops(L("سجّل الدخول من جديد", "Log in again"), "login", 401); }
+  if (r.status === 401 && j.error === "login") { hooks.login(); throw new Oops(L("سجّل الدخول من جديد", "Sign in again"), "login", 401); }
   throw new Oops(two(j.error) || L("حدث خطأ", "Something went wrong"), j.code, r.status);
 }
 export async function api(method, url, body) {
@@ -114,9 +114,9 @@ export const site = () => (S.boot && S.boot.url) || location.origin;
 let tt; export const toast = (m) => { const t = $("toast"); t.innerHTML = `<i></i>${esc(m)}`; t.classList.add("on"); if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } /* above an open dialog */ clearTimeout(tt); tt = setTimeout(() => { t.classList.remove("on"); if (t.hidePopover && t.matches(":popover-open")) t.hidePopover(); }, 4500); };
 let lastFocus = null;
 export function dlg(title, html, { wide = false, tools = "" } = {}) {
-  const d = $("dlg"); if (!d.open) lastFocus = document.activeElement;
+  const d = $("dlg"), next = d.open; if (!next) lastFocus = document.activeElement;
   d.className = wide ? "wide" : ""; d.innerHTML = `<div class="hd"><h2 id="dt" tabindex="-1" autofocus>${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
-  S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0;
+  S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0; if (next) $("dt").focus({ preventScroll: true });   // the next step of an open window is read out too
 }
 export const closed = { fn: null };
 export function shut() { const d = $("dlg"), was = d.open; if (was) d.close(); d.innerHTML = ""; S.dirty = false; if (was) hooks.closed(); if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }

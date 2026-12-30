@@ -15,10 +15,10 @@ test("prices load, client with a package", async () => {
   cid = ok(await nancy("POST", "/api/clients", { name: "Test Cafe", phone: "0944123456", package_id: b.packages[0].id, fee: 100, posts: 4, reels: 2, shoots: 1 })).id;
 });
 test("employees reach nothing about money, clients or the team", async () => {
-  for (const u of ["/api/clients", `/api/clients/${cid}`, "/api/invoices", "/api/payments", `/api/report/${month}`, "/api/users", "/api/proposals", "/api/charges", "/api/time/live", `/api/reports/agency/${month}`, `/api/reports/team/${month}`, `/api/reports/client/${cid}/${month}`, `/api/doc/statement/${cid}`, "/api/leads", "/api/dev", `/api/plan/${month}`, `/api/quota?client=${cid}&month=${month}`]) eq((await sara("GET", u)).s, 403, u);
+  for (const u of ["/api/clients", `/api/clients/${cid}`, "/api/invoices", "/api/payments", `/api/report/${month}`, "/api/users", "/api/security", "/api/proposals", "/api/charges", "/api/time/live", `/api/reports/agency/${month}`, `/api/reports/team/${month}`, `/api/reports/client/${cid}/${month}`, `/api/doc/statement/${cid}`, "/api/leads", "/api/dev", `/api/plan/${month}`, `/api/quota?client=${cid}&month=${month}`]) eq((await sara("GET", u)).s, 403, u);
   eq((await nancy("GET", "/api/leads")).s, 403); eq((await nancy("GET", "/api/dev")).s, 403); eq((await sara("GET", `/api/reports/member/${omar.id}/${month}`)).s, 403); ok(await sara("GET", `/api/reports/member/${sara.id}/${month}`));
   const b = ok(await sara("GET", "/api/boot")); assert.ok(!JSON.stringify(b).match(/price|salary|fee|phone|settings/)); const td = JSON.stringify(ok(await sara("GET", "/api/today"))); assert.ok(!td.includes("attention"));
-  eq((await nancy("PUT", "/api/users/1", { username: "boss", name_ar: "x", name_en: "x", level: "employee" })).s, 403); eq((await nancy("POST", "/api/users/1/reset")).s, 403); eq((await sara("PUT", `/api/users/${sara.id}`, { level: "admin" })).s, 403);
+  eq((await nancy("PUT", "/api/users/1", { username: "boss", name_ar: "x", name_en: "x", level: "employee" })).s, 403); eq((await nancy("POST", "/api/users/1/link")).s, 403); eq((await sara("PUT", `/api/users/${sara.id}`, { level: "admin" })).s, 403);
 });
 test("a task from start to done, with timer and proof", async () => {
   tid = ok(await boss("POST", "/api/tasks", { title: "Post 1", kind: "post", client_id: cid, assignee_id: sara.id, due: today })).id;

@@ -26,7 +26,7 @@ test("after review starts an employee can't change what the client sees", async 
 });
 test("a password reset also stops notifications on the old phone", async () => {
   const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: "a".repeat(80), auth: "b".repeat(20) } }, n = () => app.db.one("SELECT COUNT(*) n FROM push_subs").n; const o = await x.person("tmp", "employee"); ok(await o("POST", "/api/push", { sub })); eq(n(), 1);
-  const s2 = x.as(); ok(await s2("POST", "/api/login", { username: "tmp", password: "new-pass-99" })); ok(await s2("PUT", "/api/me", { current: "new-pass-99", password: "newer-pass-1" })); eq(n(), 0); ok(await s2("POST", "/api/push", { sub })); ok(await boss("POST", `/api/users/${o.id}/reset`)); eq(n(), 0);
+  const s2 = x.as(); ok(await s2("POST", "/api/login", { username: "tmp", password: "new-pass-99" })); ok(await s2("PUT", "/api/me", { current: "new-pass-99", password: "newer-pass-1" })); eq(n(), 0); ok(await s2("POST", "/api/push", { sub })); ok(await boss("POST", `/api/users/${o.id}/link`)); eq(n(), 0);
 });
 test("a bad address is not an error; settings can't put HTML in documents", async () => {
   const s = await new Promise((r) => http.get({ port: app.server.address().port, path: "//" }, (z) => { z.resume(); r(z.statusCode); })); eq(s, 404); eq(app.db.all("SELECT * FROM errors").length, 0);

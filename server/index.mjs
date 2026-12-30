@@ -6,7 +6,7 @@ import { pipeline } from "node:stream";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { openDb } from "./db.mjs";
-import { makeAuth } from "./auth.mjs";
+import { makeAuth, deviceName } from "./auth.mjs";
 import { makeMoney } from "./money.mjs";
 import { makeNotify } from "./notify.mjs";
 import { makeJobs } from "./jobs.mjs";
@@ -14,7 +14,7 @@ import { makeLeads } from "./leads.mjs";
 import { makeForm } from "./form.mjs";
 import { makeApi } from "./api.mjs";
 import { closePdf } from "./docs.mjs";
-import { fail, sha, iso } from "./util.mjs";
+import { fail, sha, iso, token } from "./util.mjs";
 
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), "../public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
@@ -30,7 +30,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   const auth = makeAuth(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env });
   const form = makeForm({ db, notes });
   const routes = makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team;
-  const COOKIE = secure ? "__Host-ctrl" : "ctrl", hits = new Map();
+  const COOKIE = secure ? "__Host-ctrl" : "ctrl", MARK = `${COOKIE}-device`, hits = new Map();
   const setupOk = (c) => crypto.timingSafeEqual(Buffer.from(sha(String(c || "").trim())), Buffer.from(sha(setupCode)));
   const beat = setInterval(() => { for (const l of live) { if (!auth.user(l.token)) { l.res.end(); live.delete(l); } else l.res.write(": keep\n\n"); } const now = Date.now(); for (const [k, v] of hits) if (now - v.t > 60e3) hits.delete(k); }, 25000); beat.unref();
 
@@ -99,13 +99,21 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
       let m; const r = routes.find((x) => x.method === want && (m = x.re.exec(p))); if (!r) throw fail(404, "غير موجود|Not found");
       // a page on another site can't add this header, so it can't act in your name
       if (method !== "GET" && method !== "HEAD" && req.headers["x-ctrl"] !== "1") throw fail(403, "طلب مرفوض|Request refused");
-      const user = auth.user(tk);
+      // the body first: on a slow connection it can take minutes, and rights are checked as they are when it has arrived
+      const b = !upload && method !== "GET" && method !== "HEAD" ? await body(req) : {};
+      const user = auth.user(tk), who = { ip, device: deviceName(req.headers["user-agent"]), dev: /^[\w-]{20,60}$/.test(cookies[MARK] || "") ? cookies[MARK] : "" };
+      if (user) auth.seen(tk, user, who);
       if (r.level === "open") limit("open", 240); else { if (!user) return json(res, 401, { error: "login" }); if (user.must_change && !(p === "/api/me" && method === "PUT")) throw fail(403, "غيّر كلمة السر أولاً|Change your password first", "password"); if ((r.level === "mgmt" && user.level === "employee") || (r.level === "dev" && user.level !== "manager")) throw fail(403, "لا تملك صلاحية لهذا|You don't have access to this"); }
-      const c = { req, res, p: { ...m.groups }, q: Object.fromEntries(u.searchParams), b: !upload && method !== "GET" && method !== "HEAD" ? await body(req) : {}, user, token: tk, ip, setupOk, limit, save: (rel) => save(req, rel), sent: false,
-        setCookie: (v) => res.setHeader("Set-Cookie", `${COOKIE}=${v}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}; Max-Age=${v ? auth.DAYS * 86400 : 0}`),
+      const cookie = (n, v, age) => res.appendHeader("Set-Cookie", `${n}=${v}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}${age === null ? "" : `; Max-Age=${age}`}`);
+      const c = { req, res, p: { ...m.groups }, q: Object.fromEntries(u.searchParams), b, user, token: tk, ip, who, setupOk, limit, // a long upload: whoever was signed out while it ran can't finish it
+        save: (rel) => save(req, rel).then((n) => { if (auth.user(tk)) return n; fs.rmSync(path.join(dir, "files", rel), { force: true }); throw fail(401, "login"); }), sent: false,
+        // without keep the browser forgets it when it closes
+        setCookie: (v, keep = true) => cookie(COOKIE, v, v ? (keep ? auth.DAYS * 86400 : null) : 0),
+        // a random mark that tells a known device from a new one. It opens nothing
+        markDevice(){ if (!who.dev) { who.dev = token(18); cookie(MARK, who.dev, 400 * 86400); } },
         file(f){ c.sent = true; sendFile(req, res, path.join(dir, "files", f.path), { type: f.mime, name: f.name }); }, download(f, name){ c.sent = true; sendFile(req, res, f, { type: "application/octet-stream", name, inline: false, cache: "no-store" }); },
         pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
-      const out = method === "POST" && !upload && user && c.b._req ? once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
+      const out = method === "POST" && !upload && user && c.b._req ? await once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }
     if (/^\/questions?\/?$/i.test(p)) { limit(method === "POST" ? "formsend" : "form", method === "POST" ? 10 : 60); return form.handle(req, res, raw); }
     if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
