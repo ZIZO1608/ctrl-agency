@@ -165,6 +165,19 @@ ALTER TABLE tasks ADD COLUMN client_sent_at TEXT;
 ALTER TABLE proposal_lines ADD COLUMN once INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE expenses ADD COLUMN for_month TEXT;
 CREATE INDEX files_note ON files(note_id); CREATE INDEX files_profile ON files(profile_id);
+`,
+// client calendars: the month plan holds more kinds, what the client sees, and their answer. Ratings say more. Task checklists, contract dates
+`CREATE TABLE plan_new (id INTEGER PRIMARY KEY, month TEXT NOT NULL, client_id INTEGER NOT NULL REFERENCES clients(id), kind TEXT NOT NULL CHECK (kind IN ('post','reel','story','design','ad','event','meeting','other')), title TEXT NOT NULL, idea TEXT NOT NULL DEFAULT '', caption TEXT NOT NULL DEFAULT '', ref_url TEXT NOT NULL DEFAULT '', date TEXT NOT NULL, time TEXT,
+  assignee_id INTEGER REFERENCES users(id), task_id INTEGER REFERENCES tasks(id), made INTEGER NOT NULL DEFAULT 0, state TEXT CHECK (state IN ('ok','change')), client_note TEXT NOT NULL DEFAULT '', published_at TEXT, post_url TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL) STRICT;
+INSERT INTO plan_new(id,month,client_id,kind,title,idea,date,assignee_id,task_id,made,created_at) SELECT id,month,client_id,kind,title,idea,date,assignee_id,task_id,1,created_at FROM plan_items;
+DROP TABLE plan_items; ALTER TABLE plan_new RENAME TO plan_items;
+CREATE INDEX plan_month ON plan_items(month); CREATE INDEX plan_client ON plan_items(client_id, month); CREATE INDEX plan_task ON plan_items(task_id);
+CREATE TABLE client_months (client_id INTEGER NOT NULL REFERENCES clients(id), month TEXT NOT NULL, shared_at TEXT, seen_at TEXT, note TEXT NOT NULL DEFAULT '', PRIMARY KEY (client_id, month)) STRICT;
+CREATE TABLE rating_asks (client_id INTEGER NOT NULL REFERENCES clients(id), month TEXT NOT NULL, at TEXT NOT NULL, by_id INTEGER REFERENCES users(id), opened_at TEXT, PRIMARY KEY (client_id, month)) STRICT;
+ALTER TABLE ratings ADD COLUMN name TEXT NOT NULL DEFAULT ''; ALTER TABLE ratings ADD COLUMN picks TEXT NOT NULL DEFAULT '[]'; ALTER TABLE ratings ADD COLUMN wishes TEXT NOT NULL DEFAULT '[]'; ALTER TABLE ratings ADD COLUMN wish_note TEXT NOT NULL DEFAULT '';
+CREATE TABLE task_items (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, done_by INTEGER REFERENCES users(id)) STRICT;
+CREATE INDEX task_items_task ON task_items(task_id);
+ALTER TABLE clients ADD COLUMN starts TEXT; ALTER TABLE clients ADD COLUMN ends TEXT;
 `];
 
 export const DEFAULTS = {

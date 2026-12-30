@@ -113,14 +113,14 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
         // a random mark that tells a known device from a new one. It opens nothing
         markDevice(){ if (!who.dev) { who.dev = token(18); cookie(MARK, who.dev, 400 * 86400); } },
         file(f){ c.sent = true; sendFile(req, res, path.join(dir, "files", f.path), { type: f.mime, name: f.name, cache: "private, no-cache" }); }, download(f, name){ c.sent = true; sendFile(req, res, f, { type: "application/octet-stream", name, inline: false, cache: "no-store" }); },
-        pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
+        pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, image(b, name){ c.sent = true; res.setHeader("Content-Type", "image/png"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
       const out = method === "POST" && !upload && user && c.b._req ? await once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }
     if (/^\/questions?\/?$/i.test(p)) { limit(method === "POST" ? "formsend" : "form", method === "POST" ? 10 : 60); return form.handle(req, res, raw); }
     if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
     if (p === "/") return page(req, res, "index.html");
     if (p === "/sw.js") { res.setHeader("Content-Type", TYPES[".js"]); res.setHeader("Cache-Control", "no-cache"); return res.end(SW); }
-    if (/^\/c\/[\w-]{10,60}$/.test(p)) return page(req, res, "client.html");
+    if (/^\/c\/[\w-]{10,60}(\/(rate|calendar))?\/?$/.test(p)) return page(req, res, "client.html");
     const f = path.normalize(decodeURIComponent(p)).replace(/^[/\\]+/, ""); if (f.includes("..") || f.includes("\0") || !TYPES[path.extname(f)] || !fs.existsSync(path.join(PUB, f))) throw fail(404, "غير موجود|Not found");
     return page(req, res, f);
   }

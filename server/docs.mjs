@@ -10,7 +10,7 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.char
 export const usd = (c) => (c < 0 ? "-$" : "$") + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const amt = (cur, a) => cur === "USD" ? usd(a) : (a / 100).toLocaleString("en-US");
 let faces; // fonts inside the file, so a PDF looks the same everywhere
-const fontCss = () => faces ||= ["400", "500", "600"].flatMap((w) => [["arabic", "U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC"], ["latin", "U+0000-00FF,U+2000-200B,U+2010-206F"]].map(([s, r]) => `@font-face{font-family:Plex;font-weight:${w};src:url(data:font/woff2;base64,${fs.readFileSync(path.join(FONTS, `plex-${s}-${w}.woff2`)).toString("base64")}) format("woff2");unicode-range:${r}}`)).join("") + `@font-face{font-family:"Archivo Black";src:url(data:font/woff2;base64,${fs.readFileSync(path.join(FONTS, "archivo-black.woff2")).toString("base64")}) format("woff2")}`;
+export const fontCss = () => faces ||= ["400", "500", "600"].flatMap((w) => [["arabic", "U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC"], ["latin", "U+0000-00FF,U+2000-200B,U+2010-206F"]].map(([s, r]) => `@font-face{font-family:Plex;font-weight:${w};src:url(data:font/woff2;base64,${fs.readFileSync(path.join(FONTS, `plex-${s}-${w}.woff2`)).toString("base64")}) format("woff2");unicode-range:${r}}`)).join("") + `@font-face{font-family:"Archivo Black";src:url(data:font/woff2;base64,${fs.readFileSync(path.join(FONTS, "archivo-black.woff2")).toString("base64")}) format("woff2")}`;
 
 export function render(d, { s, lang, screen = false, pdfUrl = "", accept = false }){
   const ar = lang !== "en", L = (a, e) => (ar ? a : e), date = (x) => x ? new Date(x + "T12:00:00Z").toLocaleDateString(ar ? "ar-SY-u-nu-latn" : "en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";
@@ -65,14 +65,17 @@ async function start(){
   if (!executablePath) throw fail(503, "إنشاء PDF غير متاح على السيرفر|PDFs are not available on this server");
   return chromium.launch({ executablePath, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 }
-export async function pdf(html){
+export const pdf = (html) => paper(html, (page) => page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }));
+export const sheet = (html) => paper(html, (page) => page.pdf({ format: "A4", landscape: true, printBackground: true, preferCSSPageSize: true }));
+export const image = (html, shape) => paper(html, (page) => page.screenshot({ type: "png", fullPage: shape === "tall" }), shape === "tall" ? { viewport: { width: 540, height: 400 }, deviceScaleFactor: 2 } : { viewport: { width: 1123, height: 794 }, deviceScaleFactor: 2.5 });
+async function paper(html, take, size = {}){
   if (busy >= 2) { if (waiting.length > 20) throw fail(503, "السيرفر مشغول، جرّب بعد لحظات|The server is busy, try again in a moment"); await new Promise((r) => waiting.push(r)); }
   busy++; clearTimeout(idle);
   let ctx;
   try {
-    ctx = await (await open()).newContext({ javaScriptEnabled: false, offline: true });
+    ctx = await (await open()).newContext({ javaScriptEnabled: false, offline: true, ...size });
     const page = await ctx.newPage(); await page.setContent(html, { waitUntil: "load", timeout: 20000 });
-    return await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
+    return await take(page);
   } finally {
     if (ctx) await ctx.close().catch(() => {});
     busy--; const n = waiting.shift(); if (n) n();

@@ -41,6 +41,12 @@ Run only one copy of the container: SQLite has one writer.
 
 The page is at `/questions`. Anyone can answer it, without an account and even where scripts are blocked. Only the manager can read the answers, under Settings, Developer, where the page can also be closed or given other questions.
 
+## Client calendars and ratings
+
+- **Clients, Calendars**: a month for each client. Spread the package over the days, write the ideas, send the link on WhatsApp. The client approves it all or asks for a change on one item. Then give it to the team: each item becomes a task that follows its day. Any month can be saved as a picture, a tall picture for phones, or an A4 PDF, in both languages, light or dark.
+- **Clients, Ratings**: one button sends a link with one question at a time. The system also reminds management to ask during the first days of a month.
+- The client's page is `/c/<their key>`, with `/calendar` and `/rate`. It never shows prices or the team's notes.
+
 ## Accounts and signing in
 
 - Management invites people under Settings, Accounts. The system makes a one-time link (7 days) to send on WhatsApp; the person opens it and chooses a password nobody else sees. **New password** makes the same kind of link (24 hours) and signs the account out everywhere.

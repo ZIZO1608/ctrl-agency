@@ -26,7 +26,7 @@ export const tours = () => [
     step("pad", "اسحب الورقة", "اسحب ورقة الشهر بالفأرة أو بإصبعك فيظهر الشهر التالي. واضغط على أي يوم لترى عمله أو لتثبّت عليه ملاحظة.", "Pull the sheet", "Pull the month with the mouse or your finger and the next one appears. Press any day to see its work or pin a note on it.", { optional: true }),
     step("calendar-nav", "أسبوع أو شهر", "الملوّن جلسة تصوير بلون زبونها، والأبيض مهمة في يوم تسليمها.", "A week or a month", "Filled with the client's colour is a shoot. White is a task on the day it is due."),
     step("tools", "موعد تصوير جديد", "حدد الوقت والمكان والفريق واللقطات. يصل تذكير للفريق قبل التصوير، وسؤال بعده: هل تم؟", "Book a shoot", "Set the time, place, crew and shot list. The crew is reminded before it, and asked afterwards if it happened.", { roles: MG }),
-    step("month-plan", "خطة الشهر", "يوزّع النظام بوستات وريلز كل زبون على أيام الشهر حسب باقته. تعدّل ما تريد، ثم توافق فتصبح مهاماً.", "The month plan", "The system spreads each client's posts and reels over the month. Change what you like, then approve to make them tasks.", { roles: MG })
+    step("month-plan", "تقاويم الزبائن", "من هنا تفتح تقويم المحتوى لكل زبون: ماذا يُنشر وفي أي يوم.", "Client calendars", "This opens the content calendar of each client: what goes out, and on which day.", { roles: MG })
   ] },
   { id: "notes", path: "#/notes", title: { ar: "الملاحظات", en: "Notes" }, description: { ar: "خاصة بك أو مشتركة مع الفريق", en: "Private, or shared with the team" }, steps: [
     step("tools", "ملاحظة جديدة", "اكتب فكرة أو قائمة أشياء، وأضف صوراً وملفات. تُحفظ وحدها وأنت تكتب.", "A new note", "Write an idea or a list, and add photos and files. It saves by itself while you type."),
@@ -42,6 +42,15 @@ export const tours = () => [
     ...(client() ? [
       step("client-package", "كم بقي من الباقة؟", "كل مربع قطعة من الباقة. الممتلئ مستعمل هذا الشهر، والأحمر زيادة عن الاتفاق.", "What is left in the package", "Each frame is one piece. Filled ones are used this month, red ones go beyond the agreement.", { path: `#/client/${client()}`, optional: true }),
       step("client-link", "رابط خاص للزبون", "يفتحه بدون كلمة سر ليرى العمل ويوافق أو يطلب تعديلاً، ويقيّم الشهر.", "A private link for the client", "It opens without a password. They see the work, approve it or ask for changes, and rate the month.", { path: `#/client/${client()}` })] : [])
+  ] },
+  { id: "calendars", path: "#/calendars", roles: MG, title: { ar: "تقاويم الزبائن", en: "Client calendars" }, description: { ar: "من الفكرة حتى موافقة الزبون", en: "From the idea to the client's approval" }, steps: [
+    step("cal-cards", "شهر كل زبون بنظرة", "كل لون نوع: بوست أو ريل أو تصوير. والكلمة في الأعلى تخبرك أين وصل: أُرسل، أو وافق، أو طلب تعديلاً.", "Every client's month at a glance", "Each colour is a kind: a post, a reel, a shoot. The word at the top says where it stands: sent, approved, or a change asked."),
+    ...(client() ? [step("cal-grid", "اكتب واسحب", "اضغط على يوم لتضيف إليه، وعلى أي بند لتعدّله. وعلى الكمبيوتر اسحبه إلى يوم آخر.", "Write and drag", "Press a day to add to it, and press an item to change it. On a computer you can drag it to another day.", { path: `#/cal/${client()}` }),
+      step("cal-next", "الخطوة التالية دائماً هنا", "توزيع الباقة، ثم الإرسال للزبون بواتساب، ثم التسليم للفريق بعد موافقته.", "The next step is always here", "Spread the package, send it to the client on WhatsApp, then give it to the team once they approve.", { path: `#/cal/${client()}` })] : [])
+  ] },
+  { id: "ratings", path: "#/ratings", roles: MG, title: { ar: "تقييمات الزبائن", en: "Client ratings" }, description: { ar: "رابط يقيّم منه الزبون عملنا", en: "A link where clients rate the work" }, steps: [
+    step("rate-ask", "اطلب التقييم", "زر واحد يفتح واتساب ومعه الرابط. ترى من فتحه ومن أجاب.", "Ask for a rating", "One button opens WhatsApp with the link in it. You see who opened it and who answered."),
+    step("rate-sum", "أين نتحسن؟", "معدل الشهر، وترتيب من الأضعف إلى الأقوى، وتحته ما كتبه الزبائن.", "Where can we do better?", "The month's average, sorted from weakest to strongest, with what clients wrote below it.")
   ] },
   { id: "money", path: "#/money/invoices", roles: MG, title: { ar: "المالية", en: "Money" }, description: { ar: "الفواتير والدفعات والأسعار", en: "Invoices, payments and prices" }, steps: [
     step("tab-invoices", "الفواتير", "كل شهر تظهر فواتير الباقات كمسودات. راجعها ثم اضغط إصدار. بعد الإصدار تُلغى الفاتورة ولا تُعدّل.", "Invoices", "Package invoices appear as drafts each month. Check them, then press Issue. After that an invoice can be cancelled but not edited."),
