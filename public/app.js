@@ -1,5 +1,6 @@
 /* The frame around the screens: login, menu, addresses, live updates, reminders bar. */
 import { S, $, L, esc, boss, dev, get, post, hooks, icon, btn, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, Oops, api, face, CR } from "/lib.js";
+import "/pick.js";
 import { find, wire } from "/cmd.js";
 import { D, door, doors, keyIn, linkIn, openLink } from "/door.js";
 import "/pages/work.js";

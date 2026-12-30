@@ -104,11 +104,15 @@ export const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span><
 export const none = (t) => `<li class="r mute">${t}</li>`;
 export const list = (rows, empty) => `<ul class="list">${rows.length ? rows.join("") : none(empty)}</ul>`;
 export const opts = (a, v) => a.map(([k, x]) => `<option value="${esc(k)}"${String(k) === String(v ?? "") ? " selected" : ""}>${esc(x)}</option>`).join("");
+/* a dropdown: the browser's own <select> holds the value, pick.js opens the list in CTRL's look */
+export const sel = (at, html, c = "") => `<span class="dd ${c}"><select ${at}>${html}</select>${icon("chevron-down", "sm")}</span>`;
+// أ إ آ are typed as ا, and ة as ه; marks over the letters don't count
+export const plain = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u064B-\u065F\u0670\u0300-\u036f\u0640]/g, "").replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627").replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064a");
 let nid = 0;
 export function fld(name, label, { v = "", type = "text", req = false, hint = "", ex = "", rows = 0, options = null, blank = null } = {}) {
   const id = `f${++nid}`, at = `id="${id}" name="${name}" ${req ? "required" : ""} ${hint ? `aria-describedby="${id}h"` : ""} ${ex}`;
   const num = type === "money" || type === "num";
-  const input = options ? `<select ${at}>${blank === null ? "" : `<option value="">${esc(blank)}</option>`}${opts(options, v)}</select>`
+  const input = options ? sel(at, `${blank === null ? "" : `<option value="">${esc(blank)}</option>`}${opts(options, v)}`)
     : rows ? `<textarea ${at} rows="${rows}">${esc(v)}</textarea>`
       : `<input ${at} type="${num ? "number" : type}" ${num ? `inputmode="decimal" min="0" step="any"` : ""} ${["url", "email", "tel", "password"].includes(type) || name === "username" ? 'dir="ltr"' : ""} value="${esc(v ?? "")}">`;
   return `<div class="fld"><label for="${id}">${label}${req || options ? "" : ""}</label>${input}${hint ? `<small id="${id}h">${hint}</small>` : ""}</div>`;

@@ -1,9 +1,7 @@
 /* Ctrl K: one box that finds a client, a task or a page, and starts the common actions. */
-import { S, $, L, esc, boss, dev, get, icon, A, go, day, today, mark, face, tmark, people, STAGE } from "/lib.js";
+import { S, $, L, esc, boss, dev, get, icon, A, go, day, today, mark, face, tmark, people, STAGE, plain } from "/lib.js";
 const C = { rows: [], at: 0, all: [] };
 const both = (f) => { const l = S.lang; S.lang = "ar"; const a = f(); S.lang = "en"; const b = f(); S.lang = l; return [a, b]; };
-// أ إ آ are typed as ا, and ة as ه; marks over the letters don't count
-const plain = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u064B-\u065F\u0670\u0300-\u036f\u0640]/g, "").replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627").replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064a");
 const act = (ic, f, run) => { const [ar, en] = both(f); return { g: 0, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: S.lang === "ar" ? ar : en, k: `${ar} ${en}`, run }; };
 function base(pages) {
   const go1 = (h, a, ...x) => async () => { await go(h); if (location.hash === h) await A[a](...x); };
