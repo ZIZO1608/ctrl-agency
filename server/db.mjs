@@ -191,6 +191,14 @@ CREATE INDEX cash_checks_user ON cash_checks(user_id, date);
 ALTER TABLE clients ADD COLUMN money_token TEXT;
 UPDATE clients SET money_token=lower(hex(randomblob(18)));
 CREATE UNIQUE INDEX clients_money ON clients(money_token);
+`,
+// photo sessions: photographers from outside the team, a price for each person on a session, and payments for sessions
+`CREATE TABLE outsiders (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', rate INTEGER NOT NULL DEFAULT 0 CHECK (rate >= 0), active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL) STRICT;
+CREATE TABLE shoot_out (shoot_id INTEGER NOT NULL REFERENCES shoots(id) ON DELETE CASCADE, out_id INTEGER NOT NULL REFERENCES outsiders(id), fee INTEGER NOT NULL CHECK (fee >= 0), PRIMARY KEY (shoot_id, out_id)) STRICT;
+CREATE INDEX shoot_out_person ON shoot_out(out_id); CREATE INDEX shoot_crew_person ON shoot_crew(user_id);
+ALTER TABLE shoot_crew ADD COLUMN fee INTEGER CHECK (fee IS NULL OR fee >= 0);   -- empty = the person's usual price that month
+ALTER TABLE expenses ADD COLUMN out_id INTEGER REFERENCES outsiders(id);
+ALTER TABLE expenses ADD COLUMN sessions INTEGER NOT NULL DEFAULT 0;
 `];
 
 export const DEFAULTS = {

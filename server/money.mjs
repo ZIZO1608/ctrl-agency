@@ -7,8 +7,10 @@
    - each payment keeps its own exchange rate
 */
 import { bad, iso, local, addDays, token, V } from "./util.mjs";
+import { makePay } from "./pay.mjs";
 
 export function makeMoney(db){
+  const wages = makePay(db);
   const settings = () => db.settings();
   const number = (p) => { const y = local().date.slice(0, 4); return `${p}-${y}-${String(db.next(`${p}-${y}`)).padStart(4, "0")}`; };
   const paid = (id) => db.one("SELECT COALESCE(SUM(a.usd),0) s FROM allocations a JOIN payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.void=0", id).s;
@@ -187,13 +189,9 @@ export function makeMoney(db){
     const income = inc.reduce((a, x) => a + x.usd, 0), costs = exp.filter((x) => x.category !== "draw").reduce((a, x) => a + x.usd, 0);
     const cats = {}; for (const e of exp) cats[e.category] = (cats[e.category] || 0) + e.usd;
     const team = db.all("SELECT * FROM users ORDER BY id").map((x) => {
-      const r = db.one("SELECT * FROM pay_rates WHERE user_id=? AND month<=? ORDER BY month DESC LIMIT 1", x.id, month) || { salary: 0, rate_post: 0, rate_reel: 0, rate_shoot: 0 };
-      const t = db.one("SELECT COALESCE(SUM(kind IN ('post','design')),0) posts, COALESCE(SUM(kind='reel'),0) reels FROM tasks WHERE deleted=0 AND done_by=? AND substr(first_done,1,7)=?", x.id, month);
-      const sh = db.one("SELECT COUNT(*) n FROM shoot_crew k JOIN shoots s ON s.id=k.shoot_id WHERE k.user_id=? AND s.status='done' AND s.date LIKE ?", x.id, like).n;
-      const due = r.salary + t.posts * r.rate_post + t.reels * r.rate_reel + sh * r.rate_shoot;
-      return { user_id: x.id, active: x.active, posts: t.posts, reels: t.reels, shoots: sh, due, paid: db.one("SELECT COALESCE(SUM(usd),0) s FROM expenses WHERE void=0 AND category='salary' AND payee_id=? AND COALESCE(for_month, substr(date,1,7))=?", x.id, month).s };
-    }).filter((x) => x.active || x.due || x.paid);
-    return { month, income, costs, profit: income - costs, unpaid: team.reduce((a, x) => a + Math.max(0, x.due - x.paid), 0), received: got, draws: cats.draw || 0, cats, clients, team, cash: cash() };
+      return { user_id: x.id, active: x.active, ...wages.month(x.id, month) };
+    }).filter((x) => x.active || x.due || x.paid), outside = wages.outside(month);
+    return { month, income, costs, profit: income - costs, unpaid: [...team, ...outside].reduce((a, x) => a + Math.max(0, x.due - x.paid), 0), received: got, draws: cats.draw || 0, cats, clients, team, outside, cash: cash() };
   }
-  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, heldBy, toCount, newRate, typeRate, packLine };
+  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, heldBy, toCount, newRate, typeRate, packLine, wages };
 }

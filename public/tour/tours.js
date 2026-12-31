@@ -58,6 +58,12 @@ export const tours = () => [
     step("late-card", "واحدة واحدة", "انتهت، أو إلى الغد، أو لم تعد مطلوبة. اضغط زراً وتأتي التالية وحدها.", "One at a time", "Done, tomorrow, or not needed. Press a button and the next one comes by itself.", { optional: true }),
     step("", "كل صباح سبت", "يصلك تذكير إن بقي عمل متأخر، حتى يبدأ الأسبوع نظيفاً.", "Every Saturday morning", "You get a reminder if anything is late, so the week starts clean.")
   ] },
+  { id: "sessions", path: "#/sessions/plan", roles: MG, title: { ar: "جلسات التصوير", en: "Photo sessions" }, description: { ar: "المواعيد وأجور المصورين", en: "The schedule and what photographers are paid" }, steps: [
+    step("tools", "حجز جلسة", "اختر الزبون واليوم والمصور. أجر المصور يظهر وحده، ويمكنك تغييره لهذه الجلسة.", "Book a session", "Choose the client, the day and the photographer. Their usual price is filled in, and you can change it for this session."),
+    step("sess-list", "جلسات الشهر", "كل جلسة مع مصورها وأجره، وهل دُفع أم لا. اضغط عليها للتفاصيل ولإرسالها إلى المصور.", "The month's sessions", "Each one with its photographer, the pay, and whether it was paid. Open it for the details, or to send them to the photographer.", { optional: true }),
+    step("sess-owed", "كم بقي أن ندفع", "عندما تتم الجلسة يُضاف أجرها هنا وحده.", "What is still to pay", "When a session is done, its pay is added here by itself.", { path: "#/sessions/pay" }),
+    step("sess-people", "لكل مصور حسابه", "اضغط دفع وسجّل المبلغ كاملاً أو جزءاً منه. يُخصم من الصندوق وتُغطى الجلسات الأقدم أولاً.", "An account for each photographer", "Press Pay and record all of it or part of it. It leaves the cash, and the oldest sessions are covered first.", { path: "#/sessions/pay" })
+  ] },
   { id: "money", path: "#/money/invoices", roles: MG, title: { ar: "المالية", en: "Money" }, description: { ar: "الفواتير والدفعات والأسعار", en: "Invoices, payments and prices" }, steps: [
     step("tab-invoices", "الفواتير", "كل شهر تظهر فواتير الباقات كمسودات. راجعها ثم اضغط إصدار. بعد الإصدار تُلغى الفاتورة ولا تُعدّل.", "Invoices", "Package invoices appear as drafts each month. Check them, then press Issue. After that an invoice can be cancelled but not edited."),
     step("tab-payments", "الدفعات", "سجّل الدفعة بالدولار أو بالليرة مع سعر اليوم، ثم أعطِ الزبون سند قبض.", "Payments", "Record a payment in dollars, or in pounds with that day's rate, then give the client a receipt.", { path: "#/money/payments" }),

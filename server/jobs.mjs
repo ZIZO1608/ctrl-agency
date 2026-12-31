@@ -18,7 +18,8 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
   function tick(now = new Date()){
     if (api.team) api.team.check(now.getTime());
     const s = db.settings(), t = local(now), m = mins(t.time), open = mins(s.morning);
-    const crew = (id) => db.all("SELECT user_id FROM shoot_crew WHERE shoot_id=?", id).map((x) => x.user_id);
+    // when only a photographer from outside goes, management gets the reminder
+    const crew = (id) => { const l = db.all("SELECT user_id FROM shoot_crew WHERE shoot_id=?", id).map((x) => x.user_id); return l.length ? l : mgmt(); };
     if (m >= open && m < open + 180) for (const u of db.all("SELECT id FROM users WHERE active=1")) once(`day:${t.date}:${u.id}`, () => {
       const sh = db.all("SELECT s.*, c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, t.date);
       const n = db.one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND assignee_id=? AND stage<2 AND due<=?", u.id, t.date).n;
@@ -34,6 +35,7 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
     // Saturday opens the week: what is late, and who should count the cash they hold
     if (weekday(t.date) === 6 && m >= open && m < open + 180) {
       once(`week:${t.date}`, () => { const n = api.late ? api.late() : 0; if (n) notify(mgmt(), { ar: ["نظّفوا المتأخر قبل بداية الأسبوع", `${n} بانتظار قرار: تم، تأجيل، أو لم يعد مطلوباً`], en: ["Clear what is late before the week starts", `${n} to decide: done, later, or not needed`] }, "#/late", "late"); });
+      once(`photo:${t.date}`, () => { const o = money.wages.owed(), d = `$${(o.usd / 100).toLocaleString("en-US")}`; if (o.usd > 0) notify(mgmt(), { ar: ["مستحقات المصورين", `${d} عن ${o.n} جلسات لم تُدفع`], en: ["Photographers to pay", `${d} for ${o.n} unpaid sessions`] }, "#/sessions/pay", "photo"); });
       for (const u of mgmt()) once(`cash:${t.date}:${u}`, () => { if (money.toCount(u, t.date)) notify([u], { ar: ["جرد الصندوق", "تأكد أن المبلغ عندك مطابق للنظام"], en: ["Count the cash", "Check that what you hold matches the system"] }, "#/today", "cash"); });
     }
     // the evening before: who shoots tomorrow, when and where

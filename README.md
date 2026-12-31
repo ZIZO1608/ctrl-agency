@@ -52,6 +52,7 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 - **Every morning**: each person gets the day's shoots and tasks. **The evening before**, whoever shoots tomorrow gets the time and place. Both times are in Settings.
 - **Saturday morning**: management is told how much is late (`#/late` goes through it one card at a time), and whoever holds cash is asked to count it. A count corrects the balance; it never changes profit.
 - **The 1st**: package invoices as drafts. **The 25th**: next month's plan for every client with a package, ready to approve. The plan can be turned off in Settings.
+- **Photo sessions** (`#/sessions`): when a session is done, each photographer's pay is added to what is owed. The price is the person's usual one unless another is typed on the session. Photographers from outside the team need no account. A payment is an expense from someone's cash and covers the oldest sessions first; team pay given for a month covers salary and pieces first, then that month's sessions. Saturday morning, management is told what is still owed. Photographers with an account see only their own sessions and pay.
 - A client's account statement has its own private link (`/d/<key>`). "Change the link" on the client's page also changes this one.
 
 ## Accounts and signing in
