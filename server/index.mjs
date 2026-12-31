@@ -29,7 +29,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   const live = new Set(), broadcast = (topic) => { for (const l of live) l.res.write(`data: ${topic}\n\n`); };
   const auth = makeAuth(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env });
   const form = makeForm({ db, notes });
-  const routes = makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team; jobs.plan = routes.plan; jobs.late = routes.daily.lateCount;
+  const routes = makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team; jobs.plan = routes.plan; jobs.late = routes.daily.lateCount; jobs.repeats = routes.daily.repeatsDue;
   const COOKIE = secure ? "__Host-ctrl" : "ctrl", MARK = `${COOKIE}-device`, hits = new Map();
   const setupOk = (c) => crypto.timingSafeEqual(Buffer.from(sha(String(c || "").trim())), Buffer.from(sha(setupCode)));
   const beat = setInterval(() => { for (const l of live) { if (!auth.user(l.token)) { l.res.end(); live.delete(l); } else l.res.write(": keep\n\n"); } const now = Date.now(); for (const [k, v] of hits) if (now - v.t > 60e3) hits.delete(k); }, 25000); beat.unref();

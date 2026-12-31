@@ -1,13 +1,13 @@
 /* The everyday helpers: late work in one place, what goes out today, task templates, and counting the cash once a week. */
-import { V, bad, fail, iso, local, addDays } from "./util.mjs";
+import { V, bad, fail, iso, local, addDays, addMonths } from "./util.mjs";
 import { WORK } from "./calendar.mjs";
 
 export function dailyRoutes({ on, db, money, broadcast, h }){
-  const { all, one, insert, update, tx, log } = db, { id, row, boss, no, tasks, shootsOut, stepLines, person, KINDS } = h;
+  const { all, one, insert, update, tx, log } = db, { id, row, boss, no, tasks, shootsOut, stepLines, person, KINDS, CATS } = h;
 
   /* ---- late work: shoots nobody answered about, then tasks past their day ---- */
   const lateShoots = () => { const t = local(); return all("SELECT * FROM shoots WHERE status='planned' AND (date<?1 OR (date=?1 AND end<=?2)) ORDER BY date,start LIMIT 200", t.date, t.time); };
-  on("GET", "/api/late", "mgmt", () => ({ shoots: shootsOut(lateShoots()), tasks: tasks("t.stage<4 AND t.due<?", local().date) }));
+  on("GET", "/api/late", "mgmt", () => ({ shoots: shootsOut(lateShoots()), tasks: tasks("t.stage<4 AND t.hold IS NULL AND t.due<?", local().date) }));
 
   /* ---- going out: whoever runs the accounts sees what to publish today, and what was missed in the last 3 days ---- */
   const social = (u) => JSON.parse(u.jobs).includes("social"), from = () => addDays(local().date, -3);
@@ -36,5 +36,17 @@ export function dailyRoutes({ on, db, money, broadcast, h }){
   on("POST", "/api/cash/check/:id/void", "mgmt", (c) => { const x = row("cash_checks", id(c)); if (x.void || one("SELECT 1 FROM cash_checks WHERE user_id=? AND void=0 AND id>?", x.user_id, x.id)) throw bad("يمكن التراجع عن آخر جرد فقط", "Only the latest count can be undone"); update("cash_checks", x.id, { void: 1 }); log(c.user, "void", "cash", x.id); broadcast("money"); return {}; });
   const checks = (m) => all("SELECT k.*, NOT EXISTS (SELECT 1 FROM cash_checks n WHERE n.user_id=k.user_id AND n.void=0 AND n.id>k.id) last FROM cash_checks k WHERE void=0 AND substr(date,1,7)=? ORDER BY id DESC", m);
 
-  return { social, publish, mayPublish, mayOpen, templates, checks, lateCount: () => lateShoots().length + one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND due<?", local().date).n };
+  /* ---- expenses that come back every month: rent, internet... They are recorded only when a person says they were paid ---- */
+  const PEOPLE = ["salary", "draw"], repeats = () => all("SELECT id,name,category,currency,amount,day FROM repeats WHERE active=1 ORDER BY day,id");
+  const settled = (id, m) => one("SELECT 1 FROM repeat_marks k LEFT JOIN expenses e ON e.id=k.expense_id WHERE k.repeat_id=? AND k.month=? AND (k.expense_id IS NULL OR e.void=0)", id, m);
+  // this month's from their day on, and last month's if nobody answered
+  const repeatsDue = () => { const t = local(), last = addMonths(t.month, -1); return all("SELECT * FROM repeats WHERE active=1 ORDER BY day,id").flatMap((r) => [last, t.month].filter((m) => (m < t.month ? local(new Date(r.created_at)).month <= m : r.day <= Number(t.date.slice(8))) && !settled(r.id, m)).map((m) => ({ id: r.id, name: r.name, category: r.category, currency: r.currency, amount: r.amount, month: m }))); };
+  const recorded = (id, m, expense) => { const r = row("repeats", V.int(id, "id", { min: 1 })); m = V.month(m, "الشهر / Month"); if (settled(r.id, m)) throw bad("هذا المصروف مسجّل لهذا الشهر", "This one is already recorded for that month"); db.run("INSERT INTO repeat_marks(repeat_id,month,expense_id) VALUES(?,?,?) ON CONFLICT(repeat_id,month) DO UPDATE SET expense_id=excluded.expense_id", r.id, m, expense); return r; };
+  const repIn = (b) => { const category = V.one(b.category, CATS, "النوع / Type"); if (PEOPLE.includes(category)) throw bad("الأجور والسحب تُسجّل لكل شخص من المصاريف", "Pay and withdrawals are recorded for each person under expenses"); return { name: V.str(b.name, "الاسم / Name", { max: 80, req: true }), category, currency: V.one(b.currency, ["USD", "SYP"], "العملة / Currency", "USD"), amount: V.cents(b.amount, "المبلغ / Amount", { min: 0.01, max: 1e11 }), day: V.int(b.day, "يوم الشهر / Day of the month", { min: 1, max: 28, req: false, def: 1 }) }; };
+  on("POST", "/api/repeats", "mgmt", (c) => { const r = repIn(c.b); if (repeats().length >= 40) throw bad("40 مصروفاً كحد أقصى", "40 at most"); const i = insert("repeats", { ...r, created_by: c.user.id, created_at: iso() }); log(c.user, "create", "repeat", i, r.name); broadcast("money"); return { id: i }; });
+  on("PUT", "/api/repeats/:id", "mgmt", (c) => { const r = row("repeats", id(c)), n = repIn(c.b); update("repeats", r.id, n); log(c.user, "edit", "repeat", r.id, n.name); broadcast("money"); return {}; });
+  on("DELETE", "/api/repeats/:id", "mgmt", (c) => { const r = row("repeats", id(c)); update("repeats", r.id, { active: 0 }); log(c.user, "delete", "repeat", r.id, r.name); broadcast("money"); return {}; });
+  on("POST", "/api/repeats/:id/skip", "mgmt", (c) => { const r = recorded(id(c), c.b.month, null); log(c.user, "skip", "repeat", r.id, `${r.name} ${c.b.month}`); broadcast("money"); return {}; });
+
+  return { social, publish, mayPublish, mayOpen, templates, checks, lateCount: () => lateShoots().length + one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND hold IS NULL AND due<?", local().date).n, repeats, repeatsDue, recorded };
 }

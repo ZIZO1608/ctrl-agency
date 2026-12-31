@@ -5,7 +5,7 @@
 import { bad, fail, iso, local, addDays, V } from "./util.mjs";
 
 export function sessionRoutes({ on, db, money, notes, broadcast, h }){
-  const { all, one, run, tx, insert, update, log } = db, { row, boss, no, nf, shootsOut, holder, date, note, setPay } = h, { wages } = money;
+  const { all, one, run, tx, insert, update, log } = db, { row, boss, no, nf, shoot, shootsOut, holder, date, note, setPay } = h, { wages } = money;
   const PRICE = "السعر / Price", one$ = (c) => `$${(c / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0 })}`;
   const personOf = (key) => { const k = wages.split(key); if (!k || !one(`SELECT 1 FROM ${k.own ? "users" : "outsiders"} WHERE id=?`, k.id)) throw nf(); return { ...k, key: `${k.own ? "u" : "o"}${k.id}` }; };
   const may = (c) => { const p = personOf(c.p.key); if (!boss(c.user) && !(p.own && p.id === c.user.id)) throw nf(); return p; };
@@ -43,7 +43,7 @@ export function sessionRoutes({ on, db, money, notes, broadcast, h }){
   /* ---- people and balances ---- */
   const line = (p, m) => { const b = wages.book(p.key), l = b.rows.filter((r) => r.month === m); return { ...p, n: b.n, earned: b.earned, paid: b.paid, owed: b.owed, ahead: b.ahead, waiting: b.waiting, month: { n: l.length, earned: l.reduce((a, r) => a + r.fee, 0) } }; };
   const meOnly = (u) => wages.people().filter((p) => p.user_id === u.id);
-  const PAYS = "SELECT e.id,e.date,e.usd,e.currency,e.amount,e.holder_id,e.note,e.payee_id,e.out_id,o.name FROM expenses e LEFT JOIN outsiders o ON o.id=e.out_id WHERE e.sessions=1 AND e.void=0";
+  const PAYS = "SELECT e.id,e.date,e.usd,e.currency,e.amount,e.holder_id,e.note,e.got,e.payee_id,e.out_id,o.name FROM expenses e LEFT JOIN outsiders o ON o.id=e.out_id WHERE e.sessions=1 AND e.void=0";
   const payRow = (e, b) => ({ ...e, key: e.payee_id ? `u${e.payee_id}` : `o${e.out_id}`, ...(b ? {} : { holder_id: undefined }) });
   on("GET", "/api/sessions/:month", "staff", (c) => {
     const u = c.user, b = boss(u), m = V.month(c.p.month, "month"), t = local(), mine = b ? "" : ` AND EXISTS (SELECT 1 FROM shoot_crew k WHERE k.shoot_id=s.id AND k.user_id=${u.id})`;
@@ -76,11 +76,25 @@ export function sessionRoutes({ on, db, money, notes, broadcast, h }){
     const p = personOf(c.p.key), m = money.inUsd(c.b), b = wages.book(p.key), over = m.usd - b.owed;
     // a pound amount rounds to a few cents more or less than what is owed
     if (over > 5 && !c.b.force) throw fail(409, `المبلغ أكبر من المستحق (${one$(b.owed)}). تسجيل ${one$(over)} كدفعة مقدمة؟|This is more than what is owed (${one$(b.owed)}). Record ${one$(over)} as paid ahead?`, "over");
-    const i = insert("expenses", { date: date(c.b), category: "salary", ...m, payee_id: p.own ? p.id : null, out_id: p.own ? null : p.id, sessions: 1, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() });
+    const i = insert("expenses", { date: date(c.b), category: "salary", ...m, payee_id: p.own ? p.id : null, out_id: p.own ? null : p.id, sessions: 1, got: p.own && p.id === c.user.id ? "yes" : null, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() });
     if (m.currency === "SYP") money.newRate(); log(c.user, "pay", "photographer", p.id, `${p.own ? row("users", p.id).name_en : row("outsiders", p.id).name} ${one$(m.usd)}`);
     if (p.own && p.id !== c.user.id) notes.notify([p.id], { ar: ["سُجّلت لك دفعة", `${one$(m.usd)} عن جلسات التصوير`], en: ["A payment was recorded for you", `${one$(m.usd)} for photo sessions`] }, "#/sessions/pay");
     broadcast("money"); return { id: i, owed: wages.book(p.key).owed };
   }));
+  /* ---- both sides say so: the person on the shoot says they are coming, the photographer says the money arrived ---- */
+  on("POST", "/api/shoots/:id/coming", "staff", (c) => tx(() => {
+    const s = shoot(c), v = V.one(c.b.say, ["yes", "no"], "say"), k = one("SELECT coming FROM shoot_crew WHERE shoot_id=? AND user_id=?", s.id, c.user.id); if (!k) throw nf(); if (s.status !== "planned") throw bad("هذا التصوير انتهى", "This shoot is closed"); if (k.coming === v) return {};
+    run("UPDATE shoot_crew SET coming=? WHERE shoot_id=? AND user_id=?", v, s.id, c.user.id); const cl = row("clients", s.client_id).name; log(c.user, v === "yes" ? "confirm" : "decline", "shoot", s.id, cl);
+    // yes is seen on the session; no needs someone to act
+    if (v === "no") notes.notify(notes.mgmt().filter((x) => x !== c.user.id), { ar: [`${c.user.name_ar} لا يستطيع الحضور`, `${cl}، ${s.date} ${s.start}`], en: [`${c.user.name_en} can't come`, `${cl}, ${s.date} ${s.start}`] }, `#/shoot/${s.id}`); broadcast("shoots"); return {};
+  }));
+  on("POST", "/api/expenses/:id/got", "staff", (c) => tx(() => {
+    const e = row("expenses", V.int(c.p.id, "id", { min: 1 })), v = V.one(c.b.say, ["yes", "no"], "say"); if (!e.sessions || e.void || e.payee_id !== c.user.id) throw nf(); if (e.got === v) return {};
+    update("expenses", e.id, { got: v }); log(c.user, v === "yes" ? "received" : "not-received", "expense", e.id, one$(e.usd));
+    if (v === "no") notes.notify([...new Set([...notes.mgmt(), e.holder_id])].filter((x) => x !== c.user.id), { ar: [`${c.user.name_ar}: لم تصلني الدفعة`, `${one$(e.usd)}، ${e.date}`], en: [`${c.user.name_en}: the payment didn't arrive`, `${one$(e.usd)}, ${e.date}`] }, `#/photographer/u${c.user.id}`); broadcast("money"); return {};
+  }));
+  // sessions of today and tomorrow where someone on the team has not said yes
+  const toConfirm = () => { const t = local(); return shootsOut(all("SELECT s.* FROM shoots s WHERE s.status='planned' AND (s.date=? OR (s.date=? AND s.end>?)) AND EXISTS (SELECT 1 FROM shoot_crew k WHERE k.shoot_id=s.id AND k.coming IS NOT 'yes') ORDER BY s.date,s.start", addDays(t.date, 1), t.date, t.time)); };
   const short = () => wages.people().filter((p) => p.active).map(({ key, user_id, out_id, name, phone, rate }) => ({ key, user_id, out_id, name, phone, rate }));
-  return { outIn, setOut, setFees, clash, payOf, short };
+  return { outIn, setOut, setFees, clash, payOf, short, toConfirm };
 }

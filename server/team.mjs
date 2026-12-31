@@ -23,7 +23,7 @@ export function teamRoutes({ on, db, money, notes, leads, broadcast, pdf, render
   on("POST", "/api/tasks/:id/start", "staff", (c) => tx(() => {
     const t = task(c); if (t.assignee_id !== c.user.id) throw bad("المؤقت لصاحب المهمة فقط", "Only the person on the task can run its timer"); if (t.stage > 1) throw bad("هذه المهمة ليست قيد العمل", "This task isn't in progress");
     const r = running(c.user.id); if (r && r.task_id === t.id) return { timer: r };
-    stopUser(c.user.id); if (t.stage === 0) stage(t, 1, c.user, "");
+    stopUser(c.user.id); if (t.stage === 0) stage(t, 1, c.user, ""); else if (t.hold) update("tasks", t.id, { hold: null, hold_on: null });
     const now = Date.now(); insert("time_entries", { user_id: c.user.id, task_id: t.id, start: now, seen: now, day: local().date }); broadcast("time"); return { timer: running(c.user.id) };
   }));
   on("POST", "/api/time/stop", "staff", (c) => { stopUser(c.user.id); return {}; });

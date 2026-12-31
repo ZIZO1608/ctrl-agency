@@ -199,6 +199,15 @@ CREATE INDEX shoot_out_person ON shoot_out(out_id); CREATE INDEX shoot_crew_pers
 ALTER TABLE shoot_crew ADD COLUMN fee INTEGER CHECK (fee IS NULL OR fee >= 0);   -- empty = the person's usual price that month
 ALTER TABLE expenses ADD COLUMN out_id INTEGER REFERENCES outsiders(id);
 ALTER TABLE expenses ADD COLUMN sessions INTEGER NOT NULL DEFAULT 0;
+`, `
+ALTER TABLE tasks ADD COLUMN hold TEXT CHECK (hold IS NULL OR hold <> '');   -- why it waits. A task on hold is never late
+ALTER TABLE tasks ADD COLUMN hold_on TEXT;
+ALTER TABLE shoot_crew ADD COLUMN coming TEXT CHECK (coming IS NULL OR coming IN ('yes','no'));
+ALTER TABLE expenses ADD COLUMN got TEXT CHECK (got IS NULL OR got IN ('yes','no'));   -- what the photographer said about the money
+CREATE TABLE rounds (user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL, key TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (user_id, date, key)) STRICT;
+CREATE TABLE repeats (id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, currency TEXT NOT NULL CHECK (currency IN ('USD','SYP')), amount INTEGER NOT NULL CHECK (amount > 0), day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 28), active INTEGER NOT NULL DEFAULT 1, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
+CREATE TABLE repeat_marks (repeat_id INTEGER NOT NULL REFERENCES repeats(id), month TEXT NOT NULL, expense_id INTEGER REFERENCES expenses(id), PRIMARY KEY (repeat_id, month)) STRICT;   -- no expense = skipped that month
+CREATE INDEX repeat_marks_expense ON repeat_marks(expense_id);
 `];
 
 export const DEFAULTS = {

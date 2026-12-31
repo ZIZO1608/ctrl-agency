@@ -79,6 +79,8 @@ export const user = (i) => { const u = S.boot.users.find((x) => x.id === i); ret
 export const clientOf = (i) => S.boot.clients.find((x) => x.id === i);
 /* n days from today, moved off the agency's days off (only management has the list) */
 export const workday = (n) => { const off = (S.boot.settings && S.boot.settings.off_days) || [5]; let d = addDays(today(), n); for (let k = 0; k < 7 && off.includes(wd(d)); k++) d = addDays(d, 1); return d; };
+/* past its day, and not waiting for something from outside */
+export const isLate = (t) => (t.stage ?? 0) < 4 && !t.hold && t.due < today();
 export const people = () => S.boot.users.filter((u) => u.active);
 
 /* ---- faces: every client keeps one colour and letter on all screens, every person a round one ---- */

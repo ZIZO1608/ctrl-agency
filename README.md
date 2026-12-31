@@ -52,6 +52,11 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 - **Every morning**: each person gets the day's shoots and tasks. **The evening before**, whoever shoots tomorrow gets the time and place. Both times are in Settings.
 - **Saturday morning**: management is told how much is late (`#/late` goes through it one card at a time), and whoever holds cash is asked to count it. A count corrects the balance; it never changes profit.
 - **The 1st**: package invoices as drafts. **The 25th**: next month's plan for every client with a package, ready to approve. The plan can be turned off in Settings.
+- **Morning round** (`#/round`): late work, each client with one next step, money, the team, then your own day. The next step comes from fixed rules in `server/round.mjs`, worst first. What is finished is remembered per person until midnight.
+- **On hold**: a task that waits for someone outside gets a reason and is not counted as late. Going back to it gives back the days it waited.
+- **Money in one sentence** (Money, Cash): `public/say.js` reads the amount, currency, direction, kind and names with fixed words and opens the form to check. Nothing is saved before that.
+- **Monthly expenses** (Money, Cash): rent, internet and the like are asked about on their day. They are recorded only when a person says they were paid.
+- **Both sides confirm**: the crew says "I'm coming" (asked again when the time changes), and a photographer with an account says a payment arrived. A "no" is sent to management.
 - **Photo sessions** (`#/sessions`): when a session is done, each photographer's pay is added to what is owed. The price is the person's usual one unless another is typed on the session. Photographers from outside the team need no account. A payment is an expense from someone's cash and covers the oldest sessions first; team pay given for a month covers salary and pieces first, then that month's sessions. Saturday morning, management is told what is still owed. Photographers with an account see only their own sessions and pay.
 - A client's account statement has its own private link (`/d/<key>`). "Change the link" on the client's page also changes this one.
 

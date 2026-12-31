@@ -11,6 +11,7 @@ export const tours = () => [
     step("bottom", "كل شيء من هنا", "العمل اليومي في هذا الشريط، وباقي الأقسام وصفحتك تحت زر القائمة.", "Everything starts here", "Daily work is on this bar. The other sections and your own page are under Menu.", { when: phone }),
     step("next-shoot", "التصوير القادم", "متى يبدأ، ومتى ننطلق، وأين، ومن يذهب. اضغط عليه لترى اللقطات المطلوبة.", "The next shoot", "When it starts, when to leave, where it is and who is going. Open it for the shot list.", { optional: true }),
     step("next-task", "مهمتك التالية", "أهم عمل عليك الآن. زر واحد يبدأ العمل ويشغّل المؤقت معه.", "Your next task", "The most important thing on your list. One button starts it, and the timer with it.", { optional: true }),
+    step("round", "جولة الصباح", "ابدأ يومك من هنا: المتأخر، ثم الزبائن واحداً واحداً، ثم المال والفريق.", "The morning round", "Start your day here: late work, then each client, then money and the team.", { optional: true, roles: MG }),
     step("publish", "للنشر الآن", "ما يجب نشره اليوم، مع نصه وملفاته. اضغط تم نشره بعد أن يخرج.", "To publish", "What goes out today, with its text and files. Mark it as published once it's out.", { optional: true }),
     step("my-tasks", "مهامك أنت", "هذه المهام المطلوبة منك. افتح المهمة لترى الريفرنس والملاحظات وتبدأ العمل.", "Your own tasks", "This is the work waiting for you. Open a task for its reference and notes, and start from there."),
     step("find", "ابحث أو انتقل بسرعة", "اكتب اسم مهمة أو قسم لتصل إليه مباشرة. اختصاره على الكمبيوتر Ctrl مع K.", "Get anywhere fast", "Type a task or a section to jump to it. On a computer, the shortcut is Ctrl and K."),
@@ -21,6 +22,7 @@ export const tours = () => [
     step("stages", "أربع مراحل لكل عمل", "ريفرنس، ثم قيد العمل، ثم مراجعة، ثم عند الزبون. اضغط على مرحلة لترى مهامها.", "Four stages for all work", "Reference, in progress, review, then with the client. Tap a stage to see its tasks.", { when: phone }),
     step("tools", "إضافة مهمة", "اكتب العنوان والنوع وموعد التسليم، واربطها بالزبون.", "Add a task", "Give it a title, a type and a due date, and link it to the client."),
     step("task-filters", "عمل من؟ ولأي زبون؟", "اختر شخصاً أو زبوناً، أو اعرض المتأخرة فقط.", "Whose work, for which client", "Pick a person or a client, or show only what is late.", { roles: MG }),
+    step("task-by", "حسب المرحلة أو الموعد", "اعرض المهام حسب الموعد لترى المتأخر والقريب، وما هو معلّق بانتظار أحد.", "By stage or by date", "Switch to dates to see what is late, what is close, and what is on hold waiting for someone."),
     step("", "داخل المهمة", "زر البدء يشغّل المؤقت. عند الانتهاء ارفع الملف أو ضع رابطه، ثم أرسل العمل للمراجعة.", "Inside a task", "Start runs a timer. When you finish, upload the file or add its link, then send it for review."),
     step("", "بعد المراجعة", "وافق ليذهب العمل إلى الزبون، أو أعده مع كتابة التعديل المطلوب. تنتهي المهمة عندما يوافق الزبون.", "After the review", "Approve it to pass it to the client, or return it and say what to change. It is done when the client approves.", { roles: MG })
   ] },
@@ -58,6 +60,11 @@ export const tours = () => [
     step("late-card", "واحدة واحدة", "انتهت، أو إلى الغد، أو لم تعد مطلوبة. اضغط زراً وتأتي التالية وحدها.", "One at a time", "Done, tomorrow, or not needed. Press a button and the next one comes by itself.", { optional: true }),
     step("", "كل صباح سبت", "يصلك تذكير إن بقي عمل متأخر، حتى يبدأ الأسبوع نظيفاً.", "Every Saturday morning", "You get a reminder if anything is late, so the week starts clean.")
   ] },
+  { id: "round", path: "#/round/clients", roles: MG, title: { ar: "جولة الصباح", en: "Morning round" }, description: { ar: "راجع كل شيء، واحدة واحدة", en: "Go through everything, one at a time" }, steps: [
+    step("round-steps", "خمس خطوات", "المتأخر، الزبائن، المال، الفريق، ثم يومك أنت. يتذكر النظام أين وصلت حتى نهاية اليوم.", "Five steps", "Late work, clients, money, the team, then your own day. The system remembers where you stopped until the day ends."),
+    step("round-marks", "كل الزبائن", "النقطة الحمراء تعني أن الزبون يحتاج شيئاً. الباهت راجعته اليوم.", "All your clients", "A red dot means the client needs something. The faded ones you already went through today.", { optional: true }),
+    step("round-card", "خطوة واحدة لكل زبون", "جملة واحدة تقول ما المطلوب، والزر الأخضر يفتحه. ثم اضغط تم لتنتقل إلى الزبون التالي.", "One step for each client", "One sentence says what is needed, and the green button takes you there. Then press Done for the next client.")
+  ] },
   { id: "sessions", path: "#/sessions/plan", roles: MG, title: { ar: "جلسات التصوير", en: "Photo sessions" }, description: { ar: "المواعيد وأجور المصورين", en: "The schedule and what photographers are paid" }, steps: [
     step("tools", "حجز جلسة", "اختر الزبون واليوم والمصور. أجر المصور يظهر وحده، ويمكنك تغييره لهذه الجلسة.", "Book a session", "Choose the client, the day and the photographer. Their usual price is filled in, and you can change it for this session."),
     step("sess-list", "جلسات الشهر", "كل جلسة مع مصورها وأجره، وهل دُفع أم لا. اضغط عليها للتفاصيل ولإرسالها إلى المصور.", "The month's sessions", "Each one with its photographer, the pay, and whether it was paid. Open it for the details, or to send them to the photographer.", { optional: true }),
@@ -69,6 +76,8 @@ export const tours = () => [
     step("tab-payments", "الدفعات", "سجّل الدفعة بالدولار أو بالليرة مع سعر اليوم، ثم أعطِ الزبون سند قبض.", "Payments", "Record a payment in dollars, or in pounds with that day's rate, then give the client a receipt.", { path: "#/money/payments" }),
     step("tab-proposals", "العروض والأسعار", "هنا العروض وحاسبات الأسعار. عرض مرتب للزبون الجديد، يصبح فاتورة بعد القبول.", "Proposals and prices", "Proposals and the price calculators are here. A tidy offer for a new client. Once accepted, it becomes an invoice.", { path: "#/money/proposals" }),
     step("tab-expenses", "الصندوق والمصاريف", "سجّل ما دفعته، واعرف كم يحمل كل واحد من مال الوكالة.", "Cash and expenses", "Record what you spent, and see how much of the agency's money each person holds.", { path: "#/money/expenses" }),
+    step("say", "اكتبها بجملة", "مثلاً: دفعت 50 ألف تكسي. يفتح النموذج جاهزاً، تراجعه ثم تحفظ.", "Write it in a sentence", "For example: paid 50 thousand for a taxi. The form opens filled in; you check it and save.", { path: "#/money/expenses" }),
+    step("repeats", "مصاريف كل شهر", "الإيجار والإنترنت تُكتب مرة واحدة، ثم يسألك النظام كل شهر هل دُفعت.", "Every month's expenses", "Write the rent and the internet once, and the system asks every month if they were paid.", { path: "#/money/expenses" }),
     step("cash-count", "جرد كل أسبوع", "عُدّ ما معك وقارنه بالنظام. إن اختلف فاكتب المبلغ الحقيقي ويُسجّل الفرق.", "Count once a week", "Count what you hold and compare. If it's different, write the real amount and the difference is recorded.", { path: "#/money/expenses" }),
     step("tab-calc", "بكم نبيع الريل؟", "اكتب ساعات التصوير والمونتاج فتظهر التكلفة والربح والسعر، ثم حوّلها إلى عرض.", "What should a reel cost?", "Enter the shooting and editing hours to see the cost, profit and price, then turn it into a proposal.", { path: "#/money/calc" })
   ] },

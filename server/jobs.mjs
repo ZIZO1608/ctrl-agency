@@ -22,7 +22,7 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
     const crew = (id) => { const l = db.all("SELECT user_id FROM shoot_crew WHERE shoot_id=?", id).map((x) => x.user_id); return l.length ? l : mgmt(); };
     if (m >= open && m < open + 180) for (const u of db.all("SELECT id FROM users WHERE active=1")) once(`day:${t.date}:${u.id}`, () => {
       const sh = db.all("SELECT s.*, c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, t.date);
-      const n = db.one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND assignee_id=? AND stage<2 AND due<=?", u.id, t.date).n;
+      const n = db.one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND assignee_id=? AND stage<2 AND hold IS NULL AND due<=?", u.id, t.date).n;
       if (!sh.length && !n) return;
       const list = sh.map((x) => `${x.start} ${x.client}`).join(" · ");
       notify([u.id], { ar: ["برنامج اليوم", [list && `تصوير: ${list}`, n && `مهام اليوم: ${n}`].filter(Boolean).join("\n")], en: ["Your day", [list && `Shoots: ${list}`, n && `Tasks for today: ${n}`].filter(Boolean).join("\n")] }, "#/today", "day");
@@ -48,6 +48,7 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
       // a shoot that ended too late for "after" on its own day is asked about the next morning
       for (const x of db.all("SELECT s.*, c.name client FROM shoots s JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date<? AND s.date>=?", t.date, addDays(t.date, -7))) if (!db.one("SELECT 1 FROM sent_reminders WHERE key=?", `after:${x.id}:${x.date}:${x.end}`)) once(`after:${x.id}:${x.date}:${x.end}`, () => notify(crew(x.id), { ar: [`هل تم تصوير ${x.client}؟`, x.date], en: [`Did the ${x.client} shoot happen?`, x.date] }, `#/shoot/${x.id}`));
       once(`invoices:${t.month}`, () => { const n = money.monthly(t.month); if (n) notify(mgmt(), { ar: ["فواتير الشهر جاهزة للموافقة", `${n} مسودة`], en: ["This month's invoices are ready to approve", `${n} drafts`] }, "#/money/invoices"); });
+      for (const r of api.repeats ? api.repeats() : []) once(`repeat:${r.id}:${r.month}`, () => notify(mgmt(), { ar: [`${r.name}: هل دُفع هذا الشهر؟`, "سجّله بضغطة، أو تخطَّ هذا الشهر"], en: [`${r.name}: was it paid this month?`, "Record it in one tap, or skip this month"] }, "#/money/expenses", "repeat"));
       // from the 25th next month's plan makes itself, ready for management to read and approve
       if (Number(t.date.slice(8)) >= 25) once(`plan:${addMonths(t.month, 1)}`, () => { if (s.auto_plan && api.plan) { if (db.one("SELECT 1 FROM clients WHERE active=1 AND posts+reels>0")) try { api.plan(null, addMonths(t.month, 1)); } catch (e) { if (!e.status) throw e; } return; } if (!db.one("SELECT 1 FROM plan_items WHERE month=?", addMonths(t.month, 1))) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["حان وقت خطة الشهر القادم", "أنشئ المسودة من التقويم"], en: ["Time to plan next month", "Make the draft from the calendar"] }, "#/plan"); });
       if (Number(t.date.slice(8)) <= 7) once(`award:${addMonths(t.month, -1)}`, () => { const m = addMonths(t.month, -1); if (!db.one("SELECT 1 FROM awards WHERE month=?", m) && db.one("SELECT 1 FROM tasks WHERE stage=4 AND substr(first_done,1,7)=?", m)) notify(mgmt(), { ar: ["اختاروا موظف الشهر", m], en: ["Choose the employee of the month", m] }, `#/team/${m}`); });
@@ -61,7 +62,7 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
       catch (e) { again = now.getTime() + 30 * 60e3; db.error("backup", e); once(`backup:${t.date}`, () => notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["لم تُحفظ النسخة الاحتياطية", "سنحاول كل نصف ساعة. راجع مساحة السيرفر."], en: ["Today's backup failed", "It tries again every half hour. Check the server's free space."] }, "#/settings/dev")); }
     }
     db.run("DELETE FROM requests WHERE at<?", new Date(now.getTime() - 3 * 864e5).toISOString());
-    db.run("DELETE FROM sent_reminders WHERE at<? AND key NOT LIKE 'invoices:%' AND key NOT LIKE 'plan:%'", new Date(now.getTime() - 60 * 864e5).toISOString());
+    db.run("DELETE FROM sent_reminders WHERE at<? AND key NOT LIKE 'invoices:%' AND key NOT LIKE 'plan:%' AND key NOT LIKE 'repeat:%'", new Date(now.getTime() - 60 * 864e5).toISOString());
   }
   let timer;
   return Object.assign(api, { tick, backup, start(){ const go = () => { try { tick(); } catch (e) { db.error("reminders", e); } }; go(); timer = setInterval(go, 30000); }, stop(){ clearInterval(timer); } });
