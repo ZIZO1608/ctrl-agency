@@ -217,12 +217,24 @@ CREATE TABLE transfers_new (id INTEGER PRIMARY KEY, date TEXT NOT NULL, from_id 
   via TEXT NOT NULL DEFAULT 'cash' CHECK (via IN ('cash','sham')), via_to TEXT NOT NULL DEFAULT 'cash' CHECK (via_to IN ('cash','sham')), CHECK (from_id <> to_id OR via <> via_to)) STRICT;
 INSERT INTO transfers_new(id,date,from_id,to_id,usd,currency,amount,rate,note,void,created_by,created_at) SELECT id,date,from_id,to_id,usd,currency,amount,rate,note,void,created_by,created_at FROM transfers;
 DROP TABLE transfers; ALTER TABLE transfers_new RENAME TO transfers;
+`,
+// time for work that is not a task, pauses, time typed by hand, and how long a task should take
+`ALTER TABLE tasks ADD COLUMN plan_min INTEGER CHECK (plan_min IS NULL OR plan_min > 0);
+ALTER TABLE tasks ADD COLUMN plan_told INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE clients ADD COLUMN hours_month REAL CHECK (hours_month IS NULL OR hours_month > 0);   -- empty = the fee divided by what one hour costs
+CREATE TABLE time_new (
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), task_id INTEGER REFERENCES tasks(id), what TEXT, client_id INTEGER REFERENCES clients(id), start INTEGER NOT NULL, end INTEGER, day TEXT NOT NULL,
+  asked INTEGER, seen INTEGER NOT NULL, auto INTEGER NOT NULL DEFAULT 0, paused INTEGER NOT NULL DEFAULT 0, hand INTEGER NOT NULL DEFAULT 0, void INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', CHECK (end IS NULL OR end >= start), CHECK ((task_id IS NULL) <> (what IS NULL))) STRICT;
+INSERT INTO time_new(id,user_id,task_id,start,end,day,asked,seen,auto,void,note) SELECT id,user_id,task_id,start,end,day,asked,seen,auto,void,note FROM time_entries;
+DROP TABLE time_entries; ALTER TABLE time_new RENAME TO time_entries;
+CREATE UNIQUE INDEX time_running ON time_entries(user_id) WHERE end IS NULL;
+CREATE INDEX time_task ON time_entries(task_id); CREATE INDEX time_day ON time_entries(day, user_id);
 `];
 
 export const DEFAULTS = {
   agency_ar: "كنترول", agency_en: "CTRL", phone: "", email: "", address: "حلب، سوريا", instagram: "",
   hour_rate: 500, fixed_month: 0, reels_month: 30, margin: 50, shoot_cost: 0, reels_shoot: 2, syp_rate: 0, rounds: 2, valid_days: 14, due_days: 7,
-  morning: "08:30", before: 30, after: 30, off_days: [5], check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: "", auto_plan: 1, evening: "20:00"
+  morning: "08:30", before: 30, after: 30, off_days: [5], day_hours: 6, check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: "", auto_plan: 1, evening: "20:00"
 };
 
 export function openDb(dir){

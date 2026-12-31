@@ -1,9 +1,11 @@
 /* The frame around the screens: login, menu, addresses, live updates, reminders bar. */
-import { S, $, L, esc, boss, dev, get, post, hooks, icon, btn, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, Oops, api, face, CR } from "/lib.js";
+import { S, $, L, esc, boss, dev, get, post, hooks, icon, btn, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, Oops, api, face, CR, workName } from "/lib.js";
 import "/pick.js";
+import "/when.js";
 import { find, wire } from "/cmd.js";
 import { D, door, doors, keyIn, linkIn, openLink } from "/door.js";
 import "/pages/work.js";
+import { controls } from "/pages/time.js";
 import "/pages/late.js";
 import "/pages/round.js";
 import "/pages/sessions.js";
@@ -50,7 +52,7 @@ async function enter() {
 async function resub() { try { if (Notification.permission !== "granted") return; const r = await navigator.serviceWorker.getRegistration(), s = r && (await r.pushManager.getSubscription()); if (s) await post("/push", { sub: s.toJSON() }); } catch {} }
 
 /* ---- menu ---- */
-const items = () => [["today", L("اليوم", "Today"), "sun"], ["tasks", L("المهام", "Tasks"), "square-check-big"], ["calendar", L("التقويم", "Calendar"), "calendar"], ["chat", L("المحادثات", "Chat"), "message-circle"], ...(boss() || S.boot.user.jobs.includes("photographer") ? [["sessions", L("جلسات التصوير", "Photo sessions"), "camera"]] : []), ["notes", L("الملاحظات", "Notes"), "notebook-pen"],
+const items = () => [["today", L("اليوم", "Today"), "sun"], ["tasks", L("المهام", "Tasks"), "square-check-big"], ["calendar", L("التقويم", "Calendar"), "calendar"], ["chat", L("المحادثات", "Chat"), "message-circle"], ...(boss() || S.boot.user.jobs.includes("photographer") ? [["sessions", L("جلسات التصوير", "Photo sessions"), "camera"]] : []), ["time", L("وقتي", "My time"), "timer"], ["notes", L("الملاحظات", "Notes"), "notebook-pen"],
   ...(boss() ? [["clients", L("الزبائن", "Clients"), "users"]] : []), ["refs", L("الريفرنسات", "References"), "folder"], ...(S.boot.ai || dev() ? [["helper", L("مساعد الكتابة", "Writing helper"), "wand-sparkles"]] : []), ["team", L("الفريق", "Team"), "trophy"], ...(boss() ? [["money", L("المالية", "Money"), "receipt"]] : []),
   ["reports", boss() ? L("التقارير", "Reports") : L("تقريري", "My report"), "chart-column"], ...(dev() ? [["leads", L("زبائن جدد", "Leads"), "search"]] : []), ...(boss() ? [["settings", L("الإعدادات", "Settings"), "settings"]] : [])];
 const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", note: "notes", person: "team", late: "tasks", round: "today", photographer: "sessions" };
@@ -82,12 +84,19 @@ hooks.net = (ok, at) => { const n = ok ? "" : at || "?"; if (n !== oldAt) { oldA
 function bars() {
   if (!S.boot) return; const t = S.boot.timer;
   $("bars").innerHTML = (oldAt ? `<div class="bar" role="status">${oldAt === "?" ? L("لا يوجد اتصال بالإنترنت.", "No internet connection.") : L(`الإنترنت ضعيف. هذه نسخة محفوظة، ${stamp(oldAt)}`, `Weak internet. This is a saved copy, ${stamp(oldAt)}`)} ${btn("again", "", L("تحديث", "Refresh"))}</div>` : "")
-    + (t ? `<div class="bar run ${t.asked ? "asked" : ""}" ${t.asked ? 'role="alert"' : ""}>${icon("timer")}<a href="#/task/${t.task_id}"><b>${t.asked ? L("هل ما زلت تعمل؟", "Still working?") : ""}</b> ${esc(t.title)}</a><bdi id="tick" dir="ltr"></bdi>${t.asked ? btn("here", "", L("نعم، متابعة", "Yes, continue"), "p") : ""}${btn("stop", "", `${icon("square", "sm")} ${L("إيقاف", "Stop")}`)}</div>` : "");
+    + (t ? `<div class="bar run ${t.asked ? "asked" : ""} ${t.paused ? "off" : ""}" ${t.asked ? 'role="alert"' : ""}>${icon(t.paused ? "pause" : "timer")}<a href="#/${t.task_id ? `task/${t.task_id}` : "time"}"><b>${t.asked ? L("هل ما زلت تعمل؟", "Still working?") : t.paused ? L("استراحة", "Paused") : ""}</b> ${esc(workName(t))}</a><a class="tk0" href="#/time" aria-label="${L("وقتي", "My time")}"><bdi class="tick" dir="ltr"></bdi></a>${controls(t)}</div>` : "");
   tick();
 }
-function tick() { const e = $("tick"), t = S.boot && S.boot.timer; if (e && t) { const s = Math.max(0, Math.round((Date.now() - S.skew - t.start) / 1000)); e.textContent = `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; } }
+// the clock shows today's time on this work. The browser tab shows it too, so it is seen from any other window
+function tick() {
+  const t = S.boot && S.boot.timer, two = (n) => String(n).padStart(2, "0"); let x = "";
+  if (t) { const s = Math.max(0, Math.round((t.base + (t.paused ? 0 : Math.max(0, Date.now() - S.skew - t.start))) / 1000)), h = Math.floor(s / 3600), m = two(Math.floor(s / 60) % 60); document.querySelectorAll(".tick").forEach((e) => { e.textContent = `${h}:${m}:${two(s % 60)}`; }); if (!t.paused) x = `${h}:${m} · `; }
+  const w = x + document.title.replace(/^\d+:\d\d · /, ""); if (w !== document.title) document.title = w;
+}
+S.tick = tick;
 setInterval(tick, 1000);
-A.again = () => refresh.page(); A.here = async () => { S.boot.timer = (await post("/time/here")).timer; bars(); };
+const timed = async (u) => { S.boot.timer = (await post(u)).timer || null; bars(); if ($("dlg").open && S.pop === "task") { const [n, ...a] = parse(); if (n === "task") P.task.open(a, true); } refresh.page(); };
+A.again = () => refresh.page(); A.here = () => timed("/time/here"); A.tpause = () => timed("/time/pause"); A.tgo = () => timed("/time/resume");
 A.stop = async () => { await post("/time/stop"); S.boot.timer = null; bars(); toast(L("توقف المؤقت وحُفظ الوقت", "Timer stopped, time saved")); refresh.page(); };
 A.start = async (v) => { S.boot.timer = (await post(`/tasks/${v}/start`)).timer; bars(); if ($("dlg").open && S.pop === "task") P.task.open([v], true); refresh.page(); };
 
@@ -159,7 +168,7 @@ async function draw(top, live = false) {
     const kept = top ? [] : [...view.querySelectorAll("form[data-touched]")].filter((x) => x !== S.sending).map((x) => [x.dataset.f, x.dataset.req, [...x.elements].map((e) => [e.name, e.type === "checkbox" ? e.checked : e.value])]);
     const y = view.scrollTop, f = document.activeElement, key = !top && f && view.contains(f) && (f.id || (f.dataset && f.dataset.a && `[data-a="${f.dataset.a}"][data-v="${CSS.escape(f.dataset.v || "")}"]`));
     if (!top && pg.patch && pg.patch(data)) return head(pg, data);
-    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); head(pg, data); if (pg.after) pg.after(data, V.args);
+    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); head(pg, data); tick(); if (pg.after) pg.after(data, V.args);
     for (const [n, req, l] of kept) { const x = view.querySelector(`form[data-f="${n}"]`); if (!x || x.elements.length !== l.length) continue; x.dataset.touched = 1; if (req) x.dataset.req = req; l.forEach(([k, v], i) => { const e = x.elements[i]; if (e.name !== k || e.type === "file") return; if (e.type === "checkbox") e.checked = v; else e.value = v; }); }
     if (!top) S.vd = !!view.querySelector("form[data-touched]:not([data-f=lead-find])");
     view.scrollTop = top ? 0 : y; const tb = view.querySelector(".tabs [aria-current]"); if (tb && tb.parentElement.scrollWidth > tb.parentElement.clientWidth) tb.scrollIntoView({ block: "nearest", inline: "center" }); if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }

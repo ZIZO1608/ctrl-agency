@@ -181,7 +181,7 @@ export function makeMoney(db){
     const work = db.all("SELECT client_id, SUM(kind='post') posts, SUM(kind='reel') reels, SUM(revisions) revisions, COUNT(*) n FROM tasks WHERE deleted=0 AND stage=4 AND client_id IS NOT NULL AND substr(first_done,1,7)=? GROUP BY client_id", month);
     // measured hours only: timers on tasks, plus the length of each finished shoot for each person there
     const real = db.all(`SELECT client_id, SUM(h) h FROM (
-      SELECT t.client_id, SUM(e.end-e.start)/3600000.0 h FROM time_entries e JOIN tasks t ON t.id=e.task_id WHERE e.void=0 AND e.end IS NOT NULL AND e.day LIKE ?1 GROUP BY t.client_id
+      SELECT COALESCE(t.client_id,e.client_id) client_id, SUM(e.end-e.start)/3600000.0 h FROM time_entries e LEFT JOIN tasks t ON t.id=e.task_id WHERE e.void=0 AND e.end IS NOT NULL AND e.day LIKE ?1 GROUP BY 1
       UNION ALL SELECT s.client_id, SUM((substr(s.end,1,2)*60+substr(s.end,4,2)-substr(s.start,1,2)*60-substr(s.start,4,2))/60.0) h FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id WHERE s.status='done' AND s.date LIKE ?1 GROUP BY s.client_id) GROUP BY client_id`, like);
     const clients = db.all("SELECT id,name FROM clients ORDER BY name").map((c) => {
       const w = work.find((x) => x.client_id === c.id) || {}, income = (inc.find((x) => x.client_id === c.id) || {}).usd || 0;

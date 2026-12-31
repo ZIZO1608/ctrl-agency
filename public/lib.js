@@ -73,9 +73,13 @@ export const hrs = (h) => { const m = Math.round(h * 60); return `<bdi dir="ltr"
 
 /* ---- names ---- */
 export const KIND = () => ({ post: L("بوست", "Post"), reel: L("ريل", "Reel"), story: L("ستوري", "Story"), design: L("تصميم", "Design"), print: L("مطبوعات", "Print"), other: L("عمل آخر", "Other") });
+/* work that is not a task, and the name of any piece of work */
+export const WHAT = () => ({ meeting: L("اجتماع", "Meeting"), client: L("تواصل مع زبون", "Talking to a client"), prep: L("تجهيز وديكور", "Preparation and decor"), print: L("متابعة طباعة", "Print follow-up"), admin: L("ترتيب وإدارة", "Office work"), other: L("عمل آخر", "Other work") });
+export const workName = (e) => e.title || WHAT()[e.what] || "";
 export const STAGE = () => [L("ريفرنس", "Reference"), L("قيد العمل", "In progress"), L("مراجعة", "Review"), L("عند الزبون", "With client"), L("منتهي", "Done")];
 export const JOB = () => ({ photographer: L("تصوير", "Photography"), editor: L("مونتاج", "Editing"), designer: L("تصميم", "Design"), social: L("سوشال ميديا", "Social media") });
 export const user = (i) => { const u = S.boot.users.find((x) => x.id === i); return u ? u.name[S.lang] : ""; };
+export const clients = (own) => S.boot.clients.filter((c) => c.active || c.id === Number(own)).map((c) => [c.id, c.name]);
 export const clientOf = (i) => S.boot.clients.find((x) => x.id === i);
 /* n days from today, moved off the agency's days off (only management has the list) */
 export const workday = (n) => { const off = (S.boot.settings && S.boot.settings.off_days) || [5]; let d = addDays(today(), n); for (let k = 0; k < 7 && off.includes(wd(d)); k++) d = addDays(d, 1); return d; };
@@ -118,8 +122,8 @@ export function fld(name, label, { v = "", type = "text", req = false, hint = ""
   const num = type === "money" || type === "num";
   const input = options ? sel(at, `${blank === null ? "" : `<option value="">${esc(blank)}</option>`}${opts(options, v)}`)
     : rows ? `<textarea ${at} rows="${rows}">${esc(v)}</textarea>`
-      : `<input ${at} type="${num ? "number" : type}" ${num ? `inputmode="decimal" min="0" step="any"` : ""} ${["url", "email", "tel", "password"].includes(type) || name === "username" ? 'dir="ltr"' : ""} value="${esc(v ?? "")}">`;
-  return `<div class="fld"><label for="${id}">${label}${req || options ? "" : ""}</label>${input}${hint ? `<small id="${id}h">${hint}</small>` : ""}</div>`;
+      : `<input ${at} type="${num ? "number" : type}" ${num ? `inputmode="decimal" min="0" step="any"` : ""} ${["url", "email", "tel", "password"].includes(type) || name === "username" ? 'dir="ltr"' : ""} value="${esc(v ?? "")}">`, shown = type === "date" || type === "time" ? `<span class="wn">${input}<output aria-hidden="true"></output>${icon(type === "date" ? "calendar" : "timer", "sm")}</span>` : input;
+  return `<div class="fld"><label for="${id}">${label}</label>${shown}${hint ? `<small id="${id}h">${hint}</small>` : ""}</div>`;
 }
 export const pair = (...x) => `<div class="pair">${x.join("")}</div>`;
 export const check = (name, label, on, value = "1") => `<label class="chk"><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}> <span>${label}</span></label>`;

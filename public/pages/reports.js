@@ -5,17 +5,17 @@ import { timeRows } from "/pages/work.js";
 const R = { m: "" };
 const nums = (l) => `<div class="nums">${l.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
 const N = (n) => `<bdi>${n}</bdi>`, stars = (r) => (r == null ? L("لا يوجد", "None") : `<bdi dir="ltr">${r.toFixed(1)}/5</bdi>`);
-const TAB = () => [["agency", L("الوكالة", "Agency")], ["clients", L("الزبائن", "Clients")], ["team", L("الفريق", "Team")], ["live", L("من يعمل الآن", "Working now")]];
+const TAB = () => [["agency", L("الوكالة", "Agency")], ["clients", L("الزبائن", "Clients")], ["team", L("الفريق", "Team")]];
 P.reports = {
   topics: ["tasks", "shoots", "money", "time", "clients"], title: () => (boss() ? L("التقارير", "Reports") : L("تقريري", "My report")),
   async load(t = "agency", m, i) {
     R.m = /^20\d\d-\d\d$/.test(m || "") ? m : today().slice(0, 7);
     if (!boss()) { if (/^20\d\d-\d\d$/.test(t)) R.m = t; return get(`/reports/member/${S.boot.user.id}/${R.m}`); }
-    if (t === "live") return get("/time/live"); if (t === "client" || t === "member") return get(`/reports/${t}/${Number(i)}/${R.m}`); return get(`/reports/${t === "clients" || t === "team" ? t : "agency"}/${R.m}`);
+    if (t === "client" || t === "member") return get(`/reports/${t}/${Number(i)}/${R.m}`); return get(`/reports/${t === "clients" || t === "team" ? t : "agency"}/${R.m}`);
   },
   view(d, t = "agency", m, i) {
-    if (!boss()) return monthNav("reports", R.m) + member(d); const tab = { client: "clients", member: "team" }[t] || t;
-    return tabs("reports", TAB(), tab) + (t === "live" ? "" : t === "client" || t === "member" ? one(t, i) : monthNav(`reports/${tab}`, R.m)) + (V[t] || V.agency)(d);
+    if (!boss()) return monthNav("reports", R.m) + member(d); const tab = { client: "clients", member: "team", live: "agency" }[t] || t;
+    return tabs("reports", TAB(), tab) + (t === "client" || t === "member" ? one(t, i) : monthNav(`reports/${tab}`, R.m)) + (V[t] || V.agency)(d);
   }
 };
 const one = (t, i) => `<div class="mnav"><a class="ic" href="#/reports/${t === "client" ? "clients" : "team"}/${R.m}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a><b style="text-align:start">${esc(t === "client" ? (S.boot.clients.find((c) => c.id === Number(i)) || {}).name : user(Number(i)))}${L("، ", ", ")}${month(R.m)}</b></div>`;
@@ -33,8 +33,7 @@ const V = {
     <div><h2>${L("يظهر للزبون في التقرير", "Shown to the client in the report")}</h2>${form("rnote", `${fld("summary", L("ملخص الشهر", "The month in short"), { v: n.summary, rows: 4 })}${pair(fld("followers", L("المتابعون", "Followers"), { type: "num", v: n.followers ?? "" }), fld("reach", L("الوصول", "Reach"), { type: "num", v: n.reach ?? "" }), fld("engagement", L("التفاعل", "Engagement"), { type: "num", v: n.engagement ?? "" }))}`, L("حفظ", "Save"), `<a class="btn" href="/api/reports/client/${d.client_id}/${R.m}/pdf" target="_blank" rel="noopener">${icon("download", "sm")} PDF</a>${btn("rep-send", "", L("إرسال بواتساب", "Send on WhatsApp"))}`)}</div></div>`;
   },
   team: (d) => table([L("الاسم", "Name"), [L("أعمال منتهية", "Finished"), "n"], [L("بالوقت", "On time"), "n"], [L("تعديلات", "Changes"), "n hid"], [L("ساعات العمل", "Hours"), "n"], [L("تصوير", "Shoots"), "n hid"]], d.map((x) => `<tr><td><a class="lk" href="#/reports/member/${R.m}/${x.user_id}">${face(x.user_id)}<span>${esc(user(x.user_id))}</span></a></td><td class="n">${x.done}</td><td class="n">${x.on_time === null ? "-" : `${x.on_time}%`}</td><td class="n hid">${x.revisions}</td><td class="n">${hrs(x.hours + x.shoot_hours)}</td><td class="n hid">${x.shoots}</td></tr>`), ""),
-  member: (d) => member(d),
-  live: (d) => `<div class="narrow">${list(d.team.map((x) => `<li class="r">${face(x.user_id, x.timer ? "live" : "")}<div><b>${esc(user(x.user_id))}</b><small>${x.timer ? (x.timer.asked ? `<span class="late">${L("لم يجب على سؤال: هل ما زلت تعمل؟", "Hasn't answered: still working?")}</span>` : `${esc(x.timer.title)}، ${L("منذ", "since")} <bdi>${clock(x.timer.start)}</bdi>`) : x.last ? `${L("آخر عمل", "Last worked")} ${day(new Date(x.last).toLocaleDateString("en-CA", { timeZone: "Asia/Damascus" }))} <bdi>${clock(x.last)}</bdi>` : L("لم يستعمل المؤقت بعد", "Hasn't used the timer yet")}</small></div><span class="end">${L("اليوم", "Today")} ${hrs(x.today)}</span></li>`))}<p class="mute" style="margin-top:14px">${L(`يسأل النظام كل ${S.boot.settings.check_every} دقيقة: هل ما زلت تعمل؟ إن لم يصل جواب خلال ${S.boot.settings.check_wait} دقائق يتوقف المؤقت عند وقت السؤال.`, `Every ${S.boot.settings.check_every} minutes the system asks: still working? With no answer in ${S.boot.settings.check_wait} minutes, the timer stops at the time it asked.`)}</p></div>`
+  member: (d) => member(d)
 };
 function member(d) {
   const days = Array.from({ length: new Date(Date.UTC(Number(d.month.slice(0, 4)), Number(d.month.slice(5)), 0)).getUTCDate() }, (_, i) => d.by_day[`${d.month}-${String(i + 1).padStart(2, "0")}`] || 0), mx = Math.max(...days, 1);

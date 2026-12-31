@@ -56,6 +56,16 @@ export const tours = () => [
     step("rate-ask", "اطلب التقييم", "زر واحد يفتح واتساب ومعه الرابط. ترى من فتحه ومن أجاب.", "Ask for a rating", "One button opens WhatsApp with the link in it. You see who opened it and who answered."),
     step("rate-sum", "أين نتحسن؟", "معدل الشهر، وترتيب من الأضعف إلى الأقوى، وتحته ما كتبه الزبائن.", "Where can we do better?", "The month's average, sorted from weakest to strongest, with what clients wrote below it.")
   ] },
+  { id: "time", path: "#/time", title: { ar: "وقتي", en: "My time" }, description: { ar: "المؤقت والأسبوع والوقت المنسي", en: "The timer, your week and forgotten time" }, steps: [
+    step("clock", "ابدأ واستراحة وإيقاف", "اختر مهمة أو عملاً آخر مثل اجتماع، فيبدأ المؤقت. استراحة توقفه، ومتابعة تكمل من نفس الرقم.", "Start, pause, stop", "Pick a task, or other work like a meeting, and the timer starts. Pause stops it, and Continue goes on from the same number."),
+    step("week-strip", "أسبوعك بنظرة", "كل سطر يوم، وكل قطعة عمل بلون زبونها. اضغط على يوم لترى تفاصيله وتصحح أي وقت.", "Your week at a glance", "Each row is a day and each block is work in the client's colour. Press a day to see its details and fix a time."),
+    step("time-add", "نسيت تشغيل المؤقت؟", "أضف الوقت من هنا مع السبب. يظهر للإدارة أنه أُضيف باليد.", "Forgot the timer?", "Add the time here with a reason. Management sees that it was typed by hand.")
+  ] },
+  { id: "load", path: "#/time/load", roles: MG, title: { ar: "من عنده وقت؟", en: "Who is free?" }, description: { ar: "توزيع العمل وساعات الزبائن", en: "Sharing the work, and client hours" }, steps: [
+    step("load-pick", "من يأخذ العمل القادم؟", "الأكثر فراغاً هذا الأسبوع لكل نوع عمل.", "Who takes the next job?", "The person with the most free time this week, for each kind of work.", { optional: true }),
+    step("load-grid", "أسبوع الفريق", "كل مربع يوم، وكلما امتلأ زاد العمل. الأحمر فوق الطاقة. اضغط على شخص لترى عمله.", "The team's week", "Each box is a day, and it fills up with work. Red is too much. Press a person to see their work."),
+    step("tab-clients", "ساعات كل زبون", "كم ساعة عملنا وكم تغطي باقته. يصلك تنبيه قبل أن تنتهي.", "Hours for each client", "How many hours we worked and how many the package covers. You get a note before they run out.")
+  ] },
   { id: "late", path: "#/late", roles: MG, title: { ar: "العمل المتأخر", en: "Late work" }, description: { ar: "قرار واحد لكل عمل متأخر", en: "One decision for each late thing" }, steps: [
     step("late-card", "واحدة واحدة", "انتهت، أو إلى الغد، أو لم تعد مطلوبة. اضغط زراً وتأتي التالية وحدها.", "One at a time", "Done, tomorrow, or not needed. Press a button and the next one comes by itself.", { optional: true }),
     step("", "كل صباح سبت", "يصلك تذكير إن بقي عمل متأخر، حتى يبدأ الأسبوع نظيفاً.", "Every Saturday morning", "You get a reminder if anything is late, so the week starts clean.")

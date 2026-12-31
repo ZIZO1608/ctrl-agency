@@ -57,6 +57,7 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
       once(`late:${t.date}`, () => { const l = money.invoices("i.status='issued' AND i.due<?", t.date).filter((i) => i.open > 0 && [1, 7, 14, 30].includes(Math.round((Date.parse(t.date) - Date.parse(i.due)) / 864e5))); if (l.length) notify(mgmt(), { ar: ["فواتير متأخرة", l.map((i) => i.client).join("، ")], en: ["Late invoices", l.map((i) => i.client).join(", ")] }, "#/money/invoices"); });
       once(`follow:${t.date}`, () => { const n = db.one("SELECT COUNT(*) n FROM leads WHERE status='contacted' AND follow_on<=?", t.date).n; if (n) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["متابعة زبائن جدد", `${n} بانتظار رسالة متابعة`], en: ["Follow up with leads", `${n} to follow up`] }, "#/leads"); });
     }
+    if (api.team && m % 10 === 0) api.team.alarms(once, (text, url) => notify(mgmt(), text, url, "hours"));
     if (backedUp !== t.date && now.getTime() >= again) {
       try { if (!fs.existsSync(path.join(db.dir, "backups", `ctrl-${t.date}.db`))) backup(`ctrl-${t.date}.db`); backedUp = t.date; }
       catch (e) { again = now.getTime() + 30 * 60e3; db.error("backup", e); once(`backup:${t.date}`, () => notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["لم تُحفظ النسخة الاحتياطية", "سنحاول كل نصف ساعة. راجع مساحة السيرفر."], en: ["Today's backup failed", "It tries again every half hour. Check the server's free space."] }, "#/settings/dev")); }

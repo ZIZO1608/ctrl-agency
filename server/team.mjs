@@ -1,6 +1,8 @@
-/* The team side: work timer with checks, extras to charge, chat, voice notes into tasks, monthly reports. */
+/* The team side: extras to charge, chat, voice notes into tasks, monthly reports. */
 import fs from "node:fs";
 import path from "node:path";
+import { timeRoutes } from "./time.mjs";
+import { loadRoutes } from "./load.mjs";
 import { V, bad, fail, iso, local, addDays, token, sha, SENT } from "./util.mjs";
 const EMOJI = ["👍", "❤️", "😂", "👏", "✅", "👀"];
 const HOUR = 3600e3;
@@ -8,35 +10,7 @@ const HOUR = 3600e3;
 export function teamRoutes({ on, db, money, notes, leads, broadcast, pdf, render, stage, h }){
   const { all, one, run, insert, update, tx, log } = db, { id, row, client, person, boss, nf, no, cname, task, tasks, usedIn, doneIn, rate, portal, MIME } = h;
 
-  /* ---- work timer: one running per person. Start and end times come from this server, never from the phone ---- */
-  const running = (uid) => one("SELECT e.id,e.task_id,e.start,e.asked,t.title,t.client_id FROM time_entries e JOIN tasks t ON t.id=e.task_id WHERE e.user_id=? AND e.end IS NULL", uid) || null;
-  const stop = (e, at = Date.now(), auto = 0) => { update("time_entries", e.id, { end: Math.max(e.start, at), auto }); broadcast("time"); };
-  const stopTask = (tid) => { for (const e of all("SELECT * FROM time_entries WHERE task_id=? AND end IS NULL", tid)) stop(e, e.asked || Date.now(), e.asked ? 1 : 0); };
-  const stopUser = (uid) => { const e = one("SELECT * FROM time_entries WHERE user_id=? AND end IS NULL", uid); if (e) stop(e, e.asked || Date.now(), e.asked ? 1 : 0); };
-  function check(now = Date.now()){
-    const s = db.settings();
-    for (const e of all("SELECT e.*, t.title FROM time_entries e JOIN tasks t ON t.id=e.task_id WHERE e.end IS NULL")) {
-      if (e.asked) { if (now - e.asked >= s.check_wait * 60e3) { stop(e, e.asked, 1); notes.notify([e.user_id], { ar: ["توقف المؤقت", `${e.title}. اضغط متابعة إذا ما زلت تعمل.`], en: ["The timer stopped", `${e.title}. Press continue if you're still working.`] }, `#/task/${e.task_id}`, "timer"); } }
-      else if (now - e.seen >= s.check_every * 60e3) { update("time_entries", e.id, { asked: now }); notes.notify([e.user_id], { ar: ["هل ما زلت تعمل؟", e.title], en: ["Still working?", e.title] }, `#/task/${e.task_id}`, "timer"); broadcast("time"); }
-    }
-  }
-  on("POST", "/api/tasks/:id/start", "staff", (c) => tx(() => {
-    const t = task(c); if (t.assignee_id !== c.user.id) throw bad("المؤقت لصاحب المهمة فقط", "Only the person on the task can run its timer"); if (t.stage > 1) throw bad("هذه المهمة ليست قيد العمل", "This task isn't in progress");
-    const r = running(c.user.id); if (r && r.task_id === t.id) return { timer: r };
-    stopUser(c.user.id); if (t.stage === 0) stage(t, 1, c.user, ""); else if (t.hold) update("tasks", t.id, { hold: null, hold_on: null });
-    const now = Date.now(); insert("time_entries", { user_id: c.user.id, task_id: t.id, start: now, seen: now, day: local().date }); broadcast("time"); return { timer: running(c.user.id) };
-  }));
-  on("POST", "/api/time/stop", "staff", (c) => { stopUser(c.user.id); return {}; });
-  on("POST", "/api/time/here", "staff", (c) => { run("UPDATE time_entries SET seen=?, asked=NULL WHERE user_id=? AND end IS NULL", Date.now(), c.user.id); broadcast("time"); return { timer: running(c.user.id) }; });
-  const odd = (e) => { const s = local(new Date(e.start)).time, hrs = ((e.end || Date.now()) - e.start) / HOUR; return [...(hrs > 6 ? ["long"] : []), ...(s < "06:00" ? ["night"] : []), ...(e.auto ? ["auto"] : [])]; };
-  const entries = (w, ...a) => all(`SELECT e.*, t.title, t.client_id FROM time_entries e JOIN tasks t ON t.id=e.task_id WHERE ${w} ORDER BY e.start DESC LIMIT 1500`, ...a).map((e) => ({ id: e.id, user_id: e.user_id, task_id: e.task_id, title: e.title, client: cname(e.client_id), day: e.day, start: e.start, end: e.end, void: e.void, note: e.note, flags: odd(e) }));
-  const secs = (w, ...a) => one(`SELECT COALESCE(SUM(COALESCE(end,asked,${Date.now()})-start),0) s FROM time_entries WHERE void=0 AND ${w}`, ...a).s / HOUR;
-  on("GET", "/api/time/live", "mgmt", () => ({ now: Date.now(), team: all("SELECT id FROM users WHERE active=1 ORDER BY id").map((u) => ({ user_id: u.id, timer: running(u.id), today: secs("user_id=? AND day=?", u.id, local().date), last: (one("SELECT MAX(end) e FROM time_entries WHERE user_id=? AND void=0", u.id) || {}).e })) }));
-  on("GET", "/api/tasks/:id/time", "staff", (c) => { const t = task(c); return { hours: secs("task_id=?", t.id), rows: entries("e.task_id=?", t.id) }; });
-  // a wrong entry is switched off with a reason, never rewritten
-  on("POST", "/api/time/:id/void", "mgmt", (c) => tx(() => { const e = row("time_entries", id(c)); if (!e.end) stop(e); update("time_entries", e.id, { void: 1, note: V.str(c.b.reason, "السبب / Reason", { max: 200, req: true }) }); log(c.user, "void", "time", e.id, c.b.reason); broadcast("time"); return {}; }));
-  // what a reel or a post really takes here, from finished work
-  on("GET", "/api/time/averages", "mgmt", () => Object.fromEntries(["reel", "post", "design"].map((k) => { const l = all("SELECT SUM(e.end-e.start)/3600000.0 h FROM tasks t JOIN time_entries e ON e.task_id=t.id AND e.void=0 AND e.end IS NOT NULL WHERE t.kind=? AND t.stage=4 AND t.deleted=0 AND t.done_at>=? GROUP BY t.id", k, addDays(local().date, -92)).map((x) => x.h); return [k, { n: l.length, hours: l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length * 10) / 10 : 0 }]; })));
+  const { running, stopTask, check, entries, hours: secs } = timeRoutes({ on, db, notes, broadcast, stage, h }), { clientHours, alarms } = loadRoutes({ on, db, h });
 
   /* ---- extras: more pieces than the package, more client edits than agreed ---- */
   const priceOf = (kind) => { const w = { reel: "Reel", post: "Social media post", design: "Social media post" }[kind], s = w && one("SELECT price FROM services WHERE name_en=? AND active=1", w); return s ? s.price : 0; };
@@ -133,5 +107,5 @@ export function teamRoutes({ on, db, money, notes, leads, broadcast, pdf, render
   on("GET", "/api/reports/client/:id/:month/pdf", "mgmt", (c) => { const x = row("clients", id(c)); return repPdf(c, x, ["ar", "en"].includes(c.q.lang) ? c.q.lang : x.lang); });
   on("GET", "/api/p/:token/report/:month", "open", (c) => { const x = portal(c); c.limit("pdf", 30); if (V.month(c.p.month, "month") > local().month) throw nf(); return repPdf(c, x, ["ar", "en"].includes(c.q.lang) ? c.q.lang : x.lang); });
   on("GET", "/api/reports/agency/:month", "mgmt", (c) => { const m = V.month(c.p.month, "month"), rs = all("SELECT * FROM ratings WHERE month=?", m); return { ...money.report(m), work: { done: one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage=4 AND substr(first_done,1,7)=?", m).n, shoots: one("SELECT COUNT(*) n FROM shoots WHERE status='done' AND date LIKE ?", like(m)).n, revisions: one("SELECT COALESCE(SUM(revisions),0) n FROM tasks WHERE deleted=0 AND stage=4 AND substr(first_done,1,7)=?", m).n, open: one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4").n }, rating: rs.length ? rs.reduce((a, r) => a + rate(r), 0) / rs.length : null, ratings: rs.length }; });
-  return { running, unread, message, stopTask, charge, check };
+  return { clientHours, alarms, running, unread, message, stopTask, charge, check };
 }

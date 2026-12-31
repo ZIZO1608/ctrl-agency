@@ -52,6 +52,9 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 - **Every morning**: each person gets the day's shoots and tasks. **The evening before**, whoever shoots tomorrow gets the time and place. Both times are in Settings.
 - **Saturday morning**: management is told how much is late (`#/late` goes through it one card at a time), and whoever holds cash is asked to count it. A count corrects the balance; it never changes profit.
 - **The 1st**: package invoices as drafts. **The 25th**: next month's plan for every client with a package, ready to approve. The plan can be turned off in Settings.
+- **Work timer** (`server/time.mjs`, `#/time`): one running per person, pause and continue, work without a task, planned hours on a task. Forgotten time is typed by hand with a reason: the old record is switched off, never rewritten.
+- **Who is free, and client hours** (`server/load.mjs`, `#/time/load`, `#/time/clients`): a task counts its planned hours or the usual time for its type. A client's limit is the fee divided by the cost of a work hour, or a number typed for the client; management is told at 80% and 100%.
+- **Dropdowns, days and hours** use our own look (`public/pick.js`, `public/when.js`) over the browser's fields.
 - **Sham Cash**: every payment, expense and handover says where the money is (`via`: `cash` or `sham`), and each person has a balance for both. Taking money out is a handover to yourself.
 - **Next month** (`#/money/ahead`): packages and extras, minus monthly expenses, salaries and the average of the last three full months (`server/ahead.mjs`). No AI.
 - **Writing helper** (`#/helper`, `server/writer.mjs`): captions and ideas in Syrian Arabic. Needs `OPENROUTER_API_KEY`; nothing is saved until a person picks it.
