@@ -29,7 +29,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   const live = new Set(), broadcast = (topic) => { for (const l of live) l.res.write(`data: ${topic}\n\n`); };
   const auth = makeAuth(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env });
   const form = makeForm({ db, notes });
-  const routes = makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team; jobs.plan = routes.plan; jobs.late = routes.daily.lateCount; jobs.repeats = routes.daily.repeatsDue;
+  const routes = makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team; jobs.plan = routes.plan; jobs.late = routes.daily.lateCount; jobs.repeats = routes.daily.repeatsDue; jobs.follow = routes.follow.due;
   const COOKIE = secure ? "__Host-ctrl" : "ctrl", MARK = `${COOKIE}-device`, hits = new Map();
   const setupOk = (c) => crypto.timingSafeEqual(Buffer.from(sha(String(c || "").trim())), Buffer.from(sha(setupCode)));
   const beat = setInterval(() => { for (const l of live) { if (!auth.user(l.token)) { l.res.end(); live.delete(l); } else l.res.write(": keep\n\n"); } const now = Date.now(); for (const [k, v] of hits) if (now - v.t > 60e3) hits.delete(k); }, 25000); beat.unref();
@@ -117,6 +117,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
       const out = method === "POST" && !upload && user && c.b._req ? await once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }
     if (/^\/questions?\/?$/i.test(p)) { limit(method === "POST" ? "formsend" : "form", method === "POST" ? 10 : 60); return form.handle(req, res, raw); }
+    if (/^\/start\/?$/i.test(p)) { limit(method === "POST" ? "startsend" : "start", method === "POST" ? 8 : 60); return routes.start.handle(req, res, raw, u.searchParams); }
     if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
     if (p === "/") return page(req, res, "index.html");
     if (p === "/sw.js") { res.setHeader("Content-Type", TYPES[".js"]); res.setHeader("Cache-Control", "no-cache"); return res.end(SW); }

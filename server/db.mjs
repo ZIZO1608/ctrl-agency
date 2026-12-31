@@ -229,12 +229,36 @@ INSERT INTO time_new(id,user_id,task_id,start,end,day,asked,seen,auto,void,note)
 DROP TABLE time_entries; ALTER TABLE time_new RENAME TO time_entries;
 CREATE UNIQUE INDEX time_running ON time_entries(user_id) WHERE end IS NULL;
 CREATE INDEX time_task ON time_entries(task_id); CREATE INDEX time_day ON time_entries(day, user_id);
-`];
+`,
+  /* 13: requests from the public form, contracts signed on the phone, and following up on what got no answer */
+  `
+CREATE TABLE asks (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, contact TEXT NOT NULL DEFAULT '', phone TEXT NOT NULL, instagram TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT 'ar', answers TEXT NOT NULL, src TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new','offer','client','no')), client_id INTEGER REFERENCES clients(id), meet_on TEXT, later TEXT, at TEXT NOT NULL) STRICT;
+CREATE INDEX asks_status ON asks(status);
+CREATE INDEX asks_client ON asks(client_id);
+CREATE TABLE contracts (
+  id INTEGER PRIMARY KEY, number TEXT UNIQUE, client_id INTEGER REFERENCES clients(id), proposal_id INTEGER REFERENCES proposals(id), to_name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT 'ar',
+  work TEXT NOT NULL, price TEXT NOT NULL, starts TEXT NOT NULL, ends TEXT, terms TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sent','signed','void')), token TEXT NOT NULL UNIQUE, user_id INTEGER REFERENCES users(id),
+  our_name TEXT NOT NULL DEFAULT '', our_sign TEXT NOT NULL DEFAULT '', sent_at TEXT, seen_at TEXT, nudged_at TEXT, nudges INTEGER NOT NULL DEFAULT 0, later TEXT,
+  sign_name TEXT NOT NULL DEFAULT '', sign_role TEXT NOT NULL DEFAULT '', sign TEXT NOT NULL DEFAULT '', signed_at TEXT, sign_from TEXT NOT NULL DEFAULT '', code TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL) STRICT;
+CREATE INDEX contracts_client ON contracts(client_id);
+CREATE INDEX contracts_prop ON contracts(proposal_id);
+ALTER TABLE proposals ADD COLUMN ask_id INTEGER REFERENCES asks(id);
+ALTER TABLE proposals ADD COLUMN sent_at TEXT;
+ALTER TABLE proposals ADD COLUMN seen_at TEXT;
+ALTER TABLE proposals ADD COLUMN nudged_at TEXT;
+ALTER TABLE proposals ADD COLUMN nudges INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE proposals ADD COLUMN later TEXT;
+UPDATE proposals SET sent_at=created_at WHERE status<>'draft';
+ALTER TABLE users ADD COLUMN sign TEXT NOT NULL DEFAULT '';
+`
+];
 
 export const DEFAULTS = {
   agency_ar: "كنترول", agency_en: "CTRL", phone: "", email: "", address: "حلب، سوريا", instagram: "",
   hour_rate: 500, fixed_month: 0, reels_month: 30, margin: 50, shoot_cost: 0, reels_shoot: 2, syp_rate: 0, rounds: 2, valid_days: 14, due_days: 7,
-  morning: "08:30", before: 30, after: 30, off_days: [5], day_hours: 6, check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: "", auto_plan: 1, evening: "20:00"
+  morning: "08:30", before: 30, after: 30, off_days: [5], day_hours: 6, check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: "", auto_plan: 1, evening: "20:00", start_open: 1, follow_days: 3, terms_ar: "", terms_en: ""
 };
 
 export function openDb(dir){

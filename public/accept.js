@@ -8,3 +8,5 @@ b.onclick = async () => {
     say(ar ? "تمت الموافقة، شكراً لكم" : "Accepted, thank you"); b.remove();
   } catch (e) { b.disabled = false; say(e instanceof TypeError ? (ar ? "لا يوجد اتصال، جرّب مرة ثانية" : "No connection, try again") : e.message); }
 };
+// the agency sees that the page was opened. A preview made by WhatsApp runs no scripts, so it doesn't count
+fetch("/api" + location.pathname + "/seen", { method: "POST", headers: { "x-ctrl": "1", "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
