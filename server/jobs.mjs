@@ -42,7 +42,7 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
     const eve = s.evening ? mins(s.evening) : -1, tom = addDays(t.date, 1);
     if (eve >= 0 && m >= eve && m < eve + 120) for (const u of db.all("SELECT DISTINCT k.user_id id FROM shoot_crew k JOIN shoots s ON s.id=k.shoot_id JOIN users u ON u.id=k.user_id WHERE u.active=1 AND s.status='planned' AND s.date=?", tom)) once(`eve:${tom}:${u.id}`, () => {
       const l = db.all("SELECT s.id,s.start,s.leave_at,s.place,c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, tom), text = (go) => l.map((x) => [`${x.start} ${x.client}`, x.place, x.leave_at && `${go} ${x.leave_at}`].filter(Boolean).join("، ")).join("\n");
-      notify([u.id], { ar: ["تصوير الغد", text("الانطلاق")], en: ["Tomorrow's shoots", text("leave at").replaceAll("،", ",")] }, l.length === 1 ? `#/shoot/${l[0].id}` : "#/calendar", "eve");
+      notify([u.id], { ar: ["تصوير الغد", text("الانطلاق")], en: ["Tomorrow's shoots", text("leave at").replaceAll("،", ",")] }, `#/sheet/${tom}`, "eve");
     });
     if (m >= open) {
       // a shoot that ended too late for "after" on its own day is asked about the next morning

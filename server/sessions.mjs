@@ -13,9 +13,9 @@ export function sessionRoutes({ on, db, money, notes, broadcast, h }){
   /* ---- who is on a session, and for how much ---- */
   const outIn = (b) => [...new Set((Array.isArray(b.out) ? b.out : []).map((x) => V.int(x, "المصور / Photographer", { min: 1 })))].map((i) => row("outsiders", i));
   function setOut(shoot, b){
-    if (b.out === undefined) return; const l = outIn(b), had = new Map(all("SELECT out_id,fee FROM shoot_out WHERE shoot_id=?", shoot).map((x) => [x.out_id, x.fee]));
+    if (b.out === undefined) return; const l = outIn(b), had = new Map(all("SELECT * FROM shoot_out WHERE shoot_id=?", shoot).map((x) => [x.out_id, x]));
     for (const o of l) if (!o.active && !had.has(o.id)) throw bad("هذا المصور لم يعد يعمل معنا", "This photographer no longer works with us");
-    run("DELETE FROM shoot_out WHERE shoot_id=?", shoot); for (const o of l) insert("shoot_out", { shoot_id: shoot, out_id: o.id, fee: had.get(o.id) ?? o.rate });
+    run("DELETE FROM shoot_out WHERE shoot_id=?", shoot); for (const o of l) insert("shoot_out", had.get(o.id) || { shoot_id: shoot, out_id: o.id, fee: o.rate });
   }
   // an empty price means the usual one
   function setFees(shoot, fees){

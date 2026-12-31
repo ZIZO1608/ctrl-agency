@@ -252,6 +252,31 @@ ALTER TABLE proposals ADD COLUMN nudges INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE proposals ADD COLUMN later TEXT;
 UPDATE proposals SET sent_at=created_at WHERE status<>'draft';
 ALTER TABLE users ADD COLUMN sign TEXT NOT NULL DEFAULT '';
+`,
+  /* 14: the call sheet, the shots and pictures the client approves, and versions of a file */
+  `
+ALTER TABLE shoots ADD COLUMN contact TEXT NOT NULL DEFAULT '';
+ALTER TABLE shoots ADD COLUMN contact_phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE shoots ADD COLUMN crew_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE shoots ADD COLUMN board TEXT NOT NULL DEFAULT '' CHECK (board IN ('','sent','ok','change','again'));   -- again = changed after the client said yes
+ALTER TABLE shoots ADD COLUMN board_at TEXT;
+ALTER TABLE shoots ADD COLUMN board_seen TEXT;
+ALTER TABLE shoots ADD COLUMN board_note TEXT NOT NULL DEFAULT '';
+ALTER TABLE shoot_crew ADD COLUMN arrive TEXT;   -- empty = when the shoot starts
+ALTER TABLE shoot_crew ADD COLUMN seen_at TEXT;
+ALTER TABLE shoot_out ADD COLUMN arrive TEXT;
+ALTER TABLE shoot_out ADD COLUMN seen_at TEXT;
+ALTER TABLE shoot_out ADD COLUMN coming TEXT;
+ALTER TABLE shoot_out ADD COLUMN token TEXT;
+CREATE UNIQUE INDEX shoot_out_token ON shoot_out(token);
+CREATE TABLE shoot_shots (shoot_id INTEGER NOT NULL REFERENCES shoots(id) ON DELETE CASCADE, text TEXT NOT NULL, user_id INTEGER REFERENCES users(id), at TEXT NOT NULL, PRIMARY KEY (shoot_id, text)) STRICT;
+CREATE TABLE shoot_links (id INTEGER PRIMARY KEY, shoot_id INTEGER NOT NULL REFERENCES shoots(id) ON DELETE CASCADE, url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '') STRICT;
+CREATE INDEX shoot_links_shoot ON shoot_links(shoot_id);
+ALTER TABLE files ADD COLUMN shoot_id INTEGER REFERENCES shoots(id) ON DELETE CASCADE;
+ALTER TABLE files ADD COLUMN first_id INTEGER;                     -- the first version of this file; empty on the first one
+ALTER TABLE files ADD COLUMN ver INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE files ADD COLUMN old INTEGER NOT NULL DEFAULT 0;       -- 1 = another version is the one in use
+CREATE INDEX files_shoot ON files(shoot_id);
 `
 ];
 

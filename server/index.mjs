@@ -96,7 +96,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "X-Accel-Buffering": "no" }); res.write("retry: 3000\n\n"); const l = { res, token: tk }; live.add(l); req.on("close", () => live.delete(l)); return;
     }
     if (p.startsWith("/api/") || p.startsWith("/d/")) {
-      const upload = method === "POST" && /^\/api\/(tasks\/\d+\/files|chat\/\d+\/files|notes\/\d+\/files|me\/photo|me\/work|voice)$/.test(p), want = upload ? "UPLOAD" : method === "HEAD" ? "GET" : method;
+      const upload = method === "POST" && /^\/api\/(tasks\/\d+\/files|shoots\/\d+\/files|chat\/\d+\/files|notes\/\d+\/files|me\/photo|me\/work|voice)$/.test(p), want = upload ? "UPLOAD" : method === "HEAD" ? "GET" : method;
       let m; const r = routes.find((x) => x.method === want && (m = x.re.exec(p))); if (!r) throw fail(404, "غير موجود|Not found");
       // a page on another site can't add this header, so it can't act in your name
       if (method !== "GET" && method !== "HEAD" && req.headers["x-ctrl"] !== "1") throw fail(403, "طلب مرفوض|Request refused");
@@ -121,13 +121,14 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
     if (method !== "GET" && method !== "HEAD") throw fail(405, "غير مسموح|Not allowed");
     if (p === "/") return page(req, res, "index.html");
     if (p === "/sw.js") { res.setHeader("Content-Type", TYPES[".js"]); res.setHeader("Cache-Control", "no-cache"); return res.end(SW); }
-    if (/^\/c\/[\w-]{10,60}(\/(rate|calendar))?\/?$/.test(p)) return page(req, res, "client.html");
+    if (/^\/c\/[\w-]{10,60}(\/(rate|calendar|shoot))?\/?$/.test(p)) return page(req, res, "client.html");
+    if (/^\/s\/[\w-]{10,60}\/?$/.test(p)) return page(req, res, "sheet.html");
     const f = path.normalize(decodeURIComponent(p)).replace(/^[/\\]+/, ""); if (f.includes("..") || f.includes("\0") || !TYPES[path.extname(f)] || !fs.existsSync(path.join(PUB, f))) throw fail(404, "غير موجود|Not found");
     return page(req, res, f);
   }
   const server = http.createServer((req, res) => handle(req, res).catch((e) => {
     if (e instanceof URIError) e = fail(400, "طلب غير صالح|Not a valid request");
-    if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p)\/)[\w-]+/, "$1…")}`, e); }
+    if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p|s)\/)[\w-]+/, "$1…")}`, e); }
     if (res.headersSent) return res.destroy();
     if (e.status === 413) res.setHeader("Connection", "close");
     json(res, e.expose ? e.status : 500, { error: e.expose ? e.message : "حدث خطأ وتم تسجيله|Something went wrong. It was recorded.", code: e.code });

@@ -13,7 +13,7 @@ export function dailyRoutes({ on, db, money, broadcast, h }){
   const social = (u) => JSON.parse(u.jobs).includes("social"), from = () => addDays(local().date, -3);
   const publish = () => all(`SELECT p.id,p.client_id,c.name client,p.kind,p.title,p.date,p.time,p.task_id,COALESCE(NULLIF(t.caption,''),p.caption) caption,COALESCE(t.work_url,'') work_url,COALESCE(t.stage=4,0) ready FROM plan_items p JOIN clients c ON c.id=p.client_id LEFT JOIN tasks t ON t.id=p.task_id AND t.deleted=0
     WHERE c.active=1 AND p.published_at IS NULL AND p.kind IN (${WORK.map((k) => `'${k}'`).join(",")}) AND p.date BETWEEN ? AND ? ORDER BY p.date,COALESCE(p.time,'99'),p.id`, from(), local().date)
-    .map((p) => ({ ...p, files: p.ready ? all("SELECT id,name,mime FROM files WHERE task_id=? ORDER BY id", p.task_id) : [] }));
+    .map((p) => ({ ...p, files: p.ready ? all("SELECT id,name,mime FROM files WHERE task_id=? AND old=0 ORDER BY COALESCE(first_id,id)", p.task_id) : [] }));
   const mayPublish = (u, p) => { if (!boss(u) && !(social(u) && p.date <= local().date && p.date >= from())) throw no(); };
   const mayOpen = (u, taskId) => social(u) && !!one("SELECT 1 FROM plan_items p JOIN tasks t ON t.id=p.task_id WHERE t.id=? AND t.stage=4 AND t.deleted=0 AND p.date BETWEEN ? AND ?", taskId, from(), local().date);
 
