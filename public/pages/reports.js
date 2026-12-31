@@ -1,20 +1,22 @@
 /* Monthly reports: the agency, each client (with a PDF), each team member, and who is working now. */
-import { S, $, L, esc, boss, get, put, icon, btn, kv, list, fld, pair, tabs, monthNav, table, bar, form, dlg, shut, toast, copy, A, F, P, go, refresh, today, day, month, m$, hrs, clock, KIND, user, people, wa, site, mark, face } from "/lib.js";
+import { S, $, L, esc, can, get, put, icon, btn, kv, list, fld, pair, tabs, monthNav, table, bar, form, dlg, shut, toast, copy, A, F, P, go, refresh, today, day, month, m$, hrs, clock, KIND, user, people, wa, site, mark, face } from "/lib.js";
 import { CAT } from "/pages/money.js";
 import { timeRows } from "/pages/work.js";
 const R = { m: "" };
 const nums = (l) => `<div class="nums">${l.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
 const N = (n) => `<bdi>${n}</bdi>`, stars = (r) => (r == null ? L("لا يوجد", "None") : `<bdi dir="ltr">${r.toFixed(1)}/5</bdi>`);
 const TAB = () => [["agency", L("الوكالة", "Agency")], ["clients", L("الزبائن", "Clients")], ["team", L("الفريق", "Team")]];
+const OPEN = { agency: "profit", clients: "clients", client: "clients", team: "team", member: "team", live: "team" }, first = () => ["agency", "clients", "team"].find((t) => can(OPEN[t])) || "";
 P.reports = {
-  topics: ["tasks", "shoots", "money", "time", "clients"], title: () => (boss() ? L("التقارير", "Reports") : L("تقريري", "My report")),
-  async load(t = "agency", m, i) {
+  may: (t) => !t || /^20\d\d-\d\d$/.test(t) || (!!OPEN[t] && can(OPEN[t])),
+  topics: ["tasks", "shoots", "money", "time", "clients"], title: () => (first() ? L("التقارير", "Reports") : L("تقريري", "My report")),
+  async load(t = first(), m, i) {
     R.m = /^20\d\d-\d\d$/.test(m || "") ? m : today().slice(0, 7);
-    if (!boss()) { if (/^20\d\d-\d\d$/.test(t)) R.m = t; return get(`/reports/member/${S.boot.user.id}/${R.m}`); }
+    if (!OPEN[t]) { if (/^20\d\d-\d\d$/.test(t)) R.m = t; return get(`/reports/member/${S.boot.user.id}/${R.m}`); }
     if (t === "client" || t === "member") return get(`/reports/${t}/${Number(i)}/${R.m}`); return get(`/reports/${t === "clients" || t === "team" ? t : "agency"}/${R.m}`);
   },
-  view(d, t = "agency", m, i) {
-    if (!boss()) return monthNav("reports", R.m) + member(d); const tab = { client: "clients", member: "team", live: "agency" }[t] || t;
+  view(d, t = first(), m, i) {
+    if (!OPEN[t]) return monthNav("reports", R.m) + member(d); const tab = { client: "clients", member: "team", live: "agency" }[t] || t;
     return tabs("reports", TAB(), tab) + (t === "client" || t === "member" ? one(t, i) : monthNav(`reports/${tab}`, R.m)) + (V[t] || V.agency)(d);
   }
 };
@@ -40,7 +42,7 @@ function member(d) {
   return `${nums([[L("أعمال منتهية", "Finished work"), N(d.done)], [L("تسليم بالوقت", "On time"), d.on_time === null ? "-" : N(d.on_time + "%")], [L("ساعات على المهام", "Hours on tasks"), hrs(d.hours)], [L("ساعات تصوير", "Shooting hours"), hrs(d.shoot_hours)]])}
   <div class="cols"><div>${d.hours ? `<section><h2>${L("ساعات العمل كل يوم", "Hours each day")}</h2><div class="dbar" role="img" aria-label="${L(`${d.days} أيام عمل`, `${d.days} days worked`)}">${days.map((h, i) => `<i style="--h:${(h / mx) * 100}%" title="${i + 1}: ${h.toFixed(1)}"></i>`).join("")}</div><div class="dax" dir="${S.lang === "ar" ? "rtl" : "ltr"}"><span>1</span><span>${L("الأعلى", "Highest")} ${hrs(mx)}</span><span>${days.length}</span></div></section>` : ""}
   <section><h2>${L("الأعمال المنتهية", "Finished work")}</h2>${list(d.tasks.map((t) => `<li><a class="r" href="#/task/${t.id}"><div><b>${esc(t.title)}</b><small>${[t.client && esc(t.client), t.hours && hrs(t.hours), t.revisions && `${L("تعديلات", "Changes")}: ${t.revisions}`].filter(Boolean).join(" · ")}</small></div><span class="end">${day(t.done_at)}</span></a></li>`), L("لا يوجد بعد.", "None yet."))}</section></div>
-  <div><section><h2>${L("حسب النوع", "By type")}</h2>${Object.entries(d.kinds).filter((x) => x[1]).map(([k, n]) => kv(KIND()[k], N(n))).join("")}${kv(L("مرات التعديل", "Times changed"), N(d.revisions))}${kv(L("جلسات تصوير", "Shoots"), N(d.shoots))}${kv(L("أيام عمل", "Days worked"), N(d.days))}${boss() && d.flagged ? kv(L("أوقات غير عادية", "Unusual times"), `<span class="late">${d.flagged}</span>`) : ""}</section>
+  <div><section><h2>${L("حسب النوع", "By type")}</h2>${Object.entries(d.kinds).filter((x) => x[1]).map(([k, n]) => kv(KIND()[k], N(n))).join("")}${kv(L("مرات التعديل", "Times changed"), N(d.revisions))}${kv(L("جلسات تصوير", "Shoots"), N(d.shoots))}${kv(L("أيام عمل", "Days worked"), N(d.days))}${can("team") && d.flagged ? kv(L("أوقات غير عادية", "Unusual times"), `<span class="late">${d.flagged}</span>`) : ""}</section>
   <section><h2>${L("سجل الوقت", "Time log")}</h2>${timeRows(d.entries.slice(0, 40), true)}</section></div></div>`;
 }
 F.rnote = async (b) => { await put(`/reports/client/${R.c.client_id}/${R.m}`, b); toast(L("تم الحفظ", "Saved")); refresh.page(); };

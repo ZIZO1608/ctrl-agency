@@ -50,7 +50,7 @@ export function startRoutes({ on, db, notes, broadcast, h: { row, id, newClient,
     if (old) { update("asks", old.id, r); broadcast("asks"); return; }
     if (one("SELECT COUNT(*) n FROM asks WHERE at>?", new Date(Date.now() - 864e5).toISOString()).n >= limitDay) throw fail(429, "وصلت طلبات كثيرة اليوم، راسلونا على واتساب|Too many requests today, please message us on WhatsApp");
     insert("asks", { ...r, at: iso() }); const w = (a.want || []).map((k) => Q[2].o[k]), t = (n) => [contact, w.map((x) => x[n]).join(n ? ", " : "، ")].filter(Boolean).join(n ? ": " : ": ");
-    notes.notify(notes.mgmt(), { ar: [`طلب جديد من ${name}`, t(0)], en: [`New request from ${name}`, t(1)] }, "#/clients", "ask"); broadcast("asks");
+    notes.notify(notes.who("clients"), { ar: [`طلب جديد من ${name}`, t(0)], en: [`New request from ${name}`, t(1)] }, "#/clients", "ask"); broadcast("asks");
   }
   async function handle(req, res, raw, q){
     const e = i2(q.get("lang")), send = (h, code = 200) => { res.statusCode = code; res.setHeader("Content-Type", "text/html; charset=utf-8"); res.setHeader("Cache-Control", "no-store"); res.end(h); };
@@ -71,21 +71,21 @@ export function startRoutes({ on, db, notes, broadcast, h: { row, id, newClient,
   }
   const text = (r, e) => read(r).answers.filter((x) => x.k !== "meet").map((x) => `${x.q[e]}: ${x.a[e]}`).join("\n");
   const known = (r) => { const p = last9(r.phone); return p.length >= 7 ? all("SELECT id,name,phone FROM clients WHERE phone<>''").find((c) => last9(c.phone) === p) || null : null; };
-  on("GET", "/api/asks", "mgmt", () => all("SELECT * FROM asks WHERE status IN ('new','offer') OR at>? ORDER BY status='new' DESC, id DESC LIMIT 200", new Date(Date.now() - 90 * 864e5).toISOString()).map((r) => ({ ...read(r), known: r.status === "new" ? known(r) : null })));
-  on("GET", "/api/asks/:id", "mgmt", (c) => { const r = row("asks", id(c)); return { ...read(r), known: known(r), text: text(r, i2(r.lang)) }; });
-  on("POST", "/api/asks/:id/client", "mgmt", (c) => tx(() => {
+  on("GET", "/api/asks", "clients", () => all("SELECT * FROM asks WHERE status IN ('new','offer') OR at>? ORDER BY status='new' DESC, id DESC LIMIT 200", new Date(Date.now() - 90 * 864e5).toISOString()).map((r) => ({ ...read(r), known: r.status === "new" ? known(r) : null })));
+  on("GET", "/api/asks/:id", "clients", (c) => { const r = row("asks", id(c)); return { ...read(r), known: known(r), text: text(r, i2(r.lang)) }; });
+  on("POST", "/api/asks/:id/client", "clients", (c) => tx(() => {
     const r = row("asks", id(c)), e = i2(c.user.lang); if (r.client_id) return { id: r.client_id };
     let i = c.b.client_id ? row("clients", Number(c.b.client_id)).id : null;
     if (!i) { i = newClient(c.user, { name: r.name, contact: r.contact, phone: r.phone, instagram: r.instagram, lang: r.lang, notes: text(r, e) }); if (Number(c.b.steps)) starter(c.user, i, r.name); }
     update("asks", r.id, { status: "client", client_id: i }); broadcast("asks"); return { id: i };
   }));
   // a meeting becomes a task on that day, so it is on the calendar and reminds like everything else
-  on("POST", "/api/asks/:id/meet", "mgmt", (c) => tx(() => {
+  on("POST", "/api/asks/:id/meet", "clients", (c) => tx(() => {
     const r = row("asks", id(c)), d = V.date(c.b.date, "التاريخ / Date"), at = V.time(c.b.time, "الوقت / Time", { req: false }), ar = c.user.lang === "ar"; if (d < local().date) throw bad("هذا اليوم مضى", "That day has passed");
     const t = insert("tasks", { title: `${ar ? "اجتماع مع" : "Meeting with"} ${r.name}${at ? ` ${at}` : ""}`.slice(0, 160), kind: "other", client_id: r.client_id, assignee_id: c.user.id, due: d, in_package: 0, notes: `${r.contact} ${r.phone}\n${text(r, i2(c.user.lang))}`.slice(0, 4000), created_by: c.user.id, created_at: iso() }); log(c.user, "create", "task", t, r.name);
     update("asks", r.id, { meet_on: d }); broadcast("tasks"); broadcast("asks"); return { id: t };
   }));
-  on("PUT", "/api/asks/:id", "mgmt", (c) => { const r = row("asks", id(c)); if (r.client_id) throw bad("صار زبوناً من قبل", "Already a client"); update("asks", r.id, { status: V.one(c.b.status, ["new", "no"], "status") }); broadcast("asks"); return {}; });
-  on("DELETE", "/api/asks/:id", "mgmt", (c) => tx(() => { const r = row("asks", id(c)); if (r.client_id || one("SELECT 1 FROM proposals WHERE ask_id=?", r.id)) throw bad("مرتبط بزبون أو بعرض", "It's linked to a client or an offer"); db.run("DELETE FROM asks WHERE id=?", r.id); log(c.user, "delete", "ask", null, r.name); broadcast("asks"); return {}; }));
+  on("PUT", "/api/asks/:id", "clients", (c) => { const r = row("asks", id(c)); if (r.client_id) throw bad("صار زبوناً من قبل", "Already a client"); update("asks", r.id, { status: V.one(c.b.status, ["new", "no"], "status") }); broadcast("asks"); return {}; });
+  on("DELETE", "/api/asks/:id", "clients", (c) => tx(() => { const r = row("asks", id(c)); if (r.client_id || one("SELECT 1 FROM proposals WHERE ask_id=?", r.id)) throw bad("مرتبط بزبون أو بعرض", "It's linked to a client or an offer"); db.run("DELETE FROM asks WHERE id=?", r.id); log(c.user, "delete", "ask", null, r.name); broadcast("asks"); return {}; }));
   return { handle, of: (cid) => { const r = one("SELECT * FROM asks WHERE client_id=? ORDER BY id DESC LIMIT 1", cid); return r ? read(r) : null; } };
 }

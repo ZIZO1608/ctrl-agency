@@ -52,7 +52,7 @@ export function readSign(v){
   if (n < 6 || n > 5000 || x1 - x0 < 30) throw wrong(); return JSON.stringify(v);
 }
 
-export function contractRoutes({ on, db, money, notes, broadcast, publicUrl, h: { row, id, client, newClient, accept } }){
+export function contractRoutes({ on, db, money, notes, broadcast, publicUrl, h: { row, id, client, newClient, accept, who } }){
   const { all, one, run, insert, update, tx, log } = db;
   const out = (k) => { const { sign, our_sign, ...r } = k; return { ...r, late_start: !!r.proposal_id && r.status === "signed" && (one("SELECT status FROM proposals WHERE id=?", r.proposal_id) || {}).status === "sent" }; };
   const terms = (lang) => { const s = db.settings(); return s[`terms_${lang}`] || TERMS[lang]; };
@@ -74,22 +74,22 @@ export function contractRoutes({ on, db, money, notes, broadcast, publicUrl, h: 
   const read = (b) => { const r = { to_name: V.str(b.to_name, "الاسم على العقد / Name on the contract", { max: 120, req: true }), phone: V.phone(b.phone, "الهاتف / Phone"), lang: V.one(b.lang, ["ar", "en"], "lang", "ar"), work: V.str(b.work, "العمل / The work", { max: 4000, req: true }), price: V.str(b.price, "السعر / Price", { max: 600, req: true }), starts: V.date(b.starts, "البداية / Starts"), ends: V.date(b.ends, "النهاية / Ends", { req: false }), terms: V.str(b.terms, "البنود / Terms", { max: 12000, req: true }) }; if (r.ends && r.ends <= r.starts) throw bad("النهاية يجب أن تكون بعد البداية", "It must end after it starts"); return r; };
   const live = (pid) => one("SELECT * FROM contracts WHERE proposal_id=? AND status<>'void' ORDER BY id DESC LIMIT 1", pid);
 
-  on("GET", "/api/contracts", "mgmt", () => all("SELECT * FROM contracts ORDER BY id DESC LIMIT 500").map(out));
-  on("GET", "/api/contracts/new", "mgmt", (c) => { const p = Number(c.q.proposal) || 0, k = p && live(p); return k ? { id: k.id } : { draft: fresh({ proposal: p, client: Number(c.q.client) || 0 }) }; });
-  on("GET", "/api/contracts/:id", "mgmt", (c) => ({ ...out(row("contracts", id(c))), my_sign: c.user.sign ? JSON.parse(c.user.sign) : null }));
-  on("POST", "/api/contracts", "mgmt", (c) => tx(() => {
+  on("GET", "/api/contracts", "prices", () => all("SELECT * FROM contracts ORDER BY id DESC LIMIT 500").map(out));
+  on("GET", "/api/contracts/new", "prices", (c) => { const p = Number(c.q.proposal) || 0, k = p && live(p); return k ? { id: k.id } : { draft: fresh({ proposal: p, client: Number(c.q.client) || 0 }) }; });
+  on("GET", "/api/contracts/:id", "prices", (c) => ({ ...out(row("contracts", id(c))), my_sign: c.user.sign ? JSON.parse(c.user.sign) : null }));
+  on("POST", "/api/contracts", "prices", (c) => tx(() => {
     const p = c.b.proposal_id ? row("proposals", Number(c.b.proposal_id)) : null; if (p && live(p.id)) throw bad("لهذا العرض عقد موجود", "This offer already has a contract");
     const i = insert("contracts", { ...read(c.b), proposal_id: p ? p.id : null, client_id: p ? p.client_id : client(c.b.client_id), token: token(18), user_id: c.user.id, created_at: iso() }); log(c.user, "create", "contract", i, c.b.to_name); broadcast("contracts"); return { id: i };
   }));
-  on("PUT", "/api/contracts/:id", "mgmt", (c) => tx(() => { const k = row("contracts", id(c)); if (k.status !== "draft") throw bad("العقد أُرسل. ألغِه واعمل نسخة جديدة لتعديله.", "This contract was sent. Cancel it and make a new one to change it."); update("contracts", k.id, read(c.b)); broadcast("contracts"); return {}; }));
-  on("DELETE", "/api/contracts/:id", "mgmt", (c) => tx(() => { const k = row("contracts", id(c)); if (k.status !== "draft") throw bad("تُحذف المسودات فقط", "Only drafts can be deleted"); run("DELETE FROM contracts WHERE id=?", k.id); broadcast("contracts"); return {}; }));
+  on("PUT", "/api/contracts/:id", "prices", (c) => tx(() => { const k = row("contracts", id(c)); if (k.status !== "draft") throw bad("العقد أُرسل. ألغِه واعمل نسخة جديدة لتعديله.", "This contract was sent. Cancel it and make a new one to change it."); update("contracts", k.id, read(c.b)); broadcast("contracts"); return {}; }));
+  on("DELETE", "/api/contracts/:id", "prices", (c) => tx(() => { const k = row("contracts", id(c)); if (k.status !== "draft") throw bad("تُحذف المسودات فقط", "Only drafts can be deleted"); run("DELETE FROM contracts WHERE id=?", k.id); broadcast("contracts"); return {}; }));
   // our side signs once, and that signature is kept for the next contracts
-  on("POST", "/api/contracts/:id/send", "mgmt", (c) => tx(() => {
+  on("POST", "/api/contracts/:id/send", "prices", (c) => tx(() => {
     const k = row("contracts", id(c)); if (k.status !== "draft") return out(k);
     const s = c.b.sign ? readSign(c.b.sign) : c.user.sign; if (!s) throw fail(400, "وقّع أولاً|Sign first", "sign"); if (c.b.sign) update("users", c.user.id, { sign: s });
     update("contracts", k.id, { status: "sent", number: money.number("CON"), our_name: k.lang === "en" ? c.user.name_en : c.user.name_ar, our_sign: s, user_id: c.user.id, sent_at: iso() }); log(c.user, "send", "contract", k.id, k.to_name); broadcast("contracts"); return out(row("contracts", k.id));
   }));
-  on("POST", "/api/contracts/:id/void", "mgmt", (c) => tx(() => { const k = row("contracts", id(c)); if (!["sent", "signed"].includes(k.status)) throw bad("هذا العقد ليس مرسلاً", "This contract isn't sent"); update("contracts", k.id, { status: "void" }); log(c.user, "void", "contract", k.id, k.to_name); broadcast("contracts"); return {}; }));
+  on("POST", "/api/contracts/:id/void", "prices", (c) => tx(() => { const k = row("contracts", id(c)); if (!["sent", "signed"].includes(k.status)) throw bad("هذا العقد ليس مرسلاً", "This contract isn't sent"); update("contracts", k.id, { status: "void" }); log(c.user, "void", "contract", k.id, k.to_name); broadcast("contracts"); return {}; }));
 
   /* the client's phone */
   const mine = (tk) => { const k = one("SELECT * FROM contracts WHERE token=? AND status<>'draft'", tk); if (!k) throw fail(404, "غير موجود|Not found"); return k; };
@@ -105,10 +105,10 @@ export function contractRoutes({ on, db, money, notes, broadcast, publicUrl, h: 
     // the signature is safe. Starting the work comes after it, and a problem there never undoes it
     let begun = false; try { begun = tx(() => begin(row("contracts", k.id))); } catch (e) { db.error("contract start", e); }
     const cid = row("contracts", k.id).client_id;
-    notes.notify(notes.mgmt(), { ar: [`${k.to_name} وقّع العقد`, begun ? "مسودة الفاتورة والعمل جاهزة لمراجعتك" : k.proposal_id ? "افتح العرض وابدأ العمل" : name], en: [`${k.to_name} signed the contract`, begun ? "The draft invoice and the work are ready for you to check" : k.proposal_id ? "Open the offer and start the work" : name] }, cid ? `#/client/${cid}` : "#/money/contracts", "contract"); return {};
+    notes.notify(notes.who("prices"), { ar: [`${k.to_name} وقّع العقد`, begun ? "مسودة الفاتورة والعمل جاهزة لمراجعتك" : k.proposal_id ? "افتح العرض وابدأ العمل" : name], en: [`${k.to_name} signed the contract`, begun ? "The draft invoice and the work are ready for you to check" : k.proposal_id ? "Open the offer and start the work" : name] }, cid ? `#/client/${cid}` : "#/money/contracts", "contract"); return {};
   });
   function begin(k){
-    const u = one("SELECT * FROM users WHERE id=? AND active=1", k.user_id) || one("SELECT * FROM users WHERE active=1 AND level<>'employee' ORDER BY id LIMIT 1"), p = k.proposal_id && row("proposals", k.proposal_id); let begun = false;
+    const u = one("SELECT * FROM users WHERE id=? AND active=1", k.user_id) || one("SELECT * FROM users WHERE id=?", who("prices")[0]), p = k.proposal_id && row("proposals", k.proposal_id); let begun = false;
     if (p && p.status === "sent") { accept(u, p.id); begun = true; }
     const cid = row("contracts", k.id).client_id || (p && row("proposals", p.id).client_id); if (!cid) return begun;
     update("contracts", k.id, { client_id: cid }); update("clients", cid, { active: 1, ...(k.ends ? { starts: k.starts, ends: k.ends } : {}) }); broadcast("clients"); return begun;

@@ -12,11 +12,11 @@ const LANG = {
 const RULES = "Sound like a person from the business talking to a customer, not like an advert. No clichés (such as: تجربة لا تُنسى، وجهتك الأولى، نقدم لكم), no more than two emoji, no long dashes. Never invent a price, an offer, a date, an address, a phone number, an ingredient or a result: if it isn't in the data, leave it out. Each option must start differently and have its own angle.";
 const KIND = { reel: "an Instagram reel", story: "an Instagram story", post: "an Instagram post", design: "a design", ad: "a paid ad" };
 
-export function writerRoutes({ on, db, leads, h: { row, boss, client } }){
+export function writerRoutes({ on, db, leads, h: { row, can, client } }){
   const { all } = db;
   const ready = (c) => { if (!leads.aiOn) throw fail(400, "المساعد يحتاج مفتاح الذكاء الاصطناعي|The helper needs the AI key", "noai"); c.limit("write" + c.user.id, 12); };
-  // what we know about the client. The private notes are for management only
-  const about = (c, x) => ({ name: x.name, instagram: x.instagram, ...(boss(c.user) ? { notes: x.notes.slice(0, 1500) } : {}) });
+  // what we know about the client. The private notes are for whoever works with clients
+  const about = (c, x) => ({ name: x.name, instagram: x.instagram, ...(can(c.user, "clients") ? { notes: x.notes.slice(0, 1500) } : {}) });
   const read = (c) => { const i = client(c.b.client_id, { req: false }); return { x: i ? row("clients", i) : null, kind: V.one(c.b.kind, Object.keys(KIND), "النوع / Type", "post"), lang: V.one(c.b.lang, Object.keys(LANG), "اللغة / Language", "sy"), what: V.str(c.b.about, "عن ماذا؟ / What is it about?", { max: 1500 }) }; };
   const list = (key, item) => ({ type: "object", additionalProperties: false, required: [key], properties: { [key]: { type: "array", items: item } } });
   const text = (v, n) => String(v ?? "").replace(/\s*—\s*/g, "، ").trim().slice(0, n);

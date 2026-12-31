@@ -5,8 +5,21 @@ export const S = { boot: null, lang: localStorage.getItem("lang") === "en" ? "en
 export const $ = (id) => document.getElementById(id);
 export const L = (ar, en) => (S.lang === "ar" ? ar : en);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-export const boss = () => S.boot && S.boot.user.level !== "employee";
-export const dev = () => S.boot && S.boot.user.level === "manager";
+/* what this person may open: one of these switches is enough. The server checks the same on every request */
+export const can = (...k) => !!S.boot && k.some((x) => S.boot.user.can.includes(x));
+export const dev = () => can("dev");
+const all1 = (s) => s.split("+").every((k) => can(...k.split("|")));
+export const mayGo = (h) => { const [n, ...a] = h.replace(/^#\/?/, "").split("/"), p = P[n]; return !p || ((!p.need || can(...p.need.split("|"))) && (!p.may || p.may(...a))); };
+/* a button that leads to a part this person can't open is taken out, and a link to it becomes plain text */
+// tasks and shoots open for whoever works on them or has their switch. In lists that show other people's, the row stays without a link
+const OPENS = { task: ["tasks"], shoot: ["shoots", "money"] };
+export const to = (k, i, mine) => (mine || can(...OPENS[k]) ? `href="#/${k}/${i}"` : "");
+const DOES = { money: "inv inv-new inv-monthly pay-new exp-new tr-new rep-edit charge-ok charge-no charge-inv ph-pay ses-fee sess-undo", prices: "lead-prop prop prop-new con con-new ask-offer calc-prop print-prop", shoots: "shoot-new shoot-on shoot-edit shoot-cancel shoot-undo board-send board-off sheet-out sheet-edit", plan: "wr-cal ci-new", clients: "client-new client-edit ask-open rate-ask link-new", tasks: "client-send task-del", team: "award ch-new ch-edit", settings: "task-tpl tpl-new", "settings+prices": "item" };
+const NEED = Object.fromEntries(Object.entries(DOES).flatMap(([k, l]) => l.split(" ").map((a) => [a, k])));
+export function fit(el) {
+  if (!S.boot || !el) return; for (const e of el.querySelectorAll("[data-a]")) { const n = NEED[e.dataset.a]; if (n && !all1(n)) { if (e.matches(".lk,.lk2,button.r")) { const s = document.createElement("span"); s.className = e.className.replace(/\blk2?\b/, ""); s.innerHTML = e.innerHTML; e.replaceWith(s); } else e.remove(); } }
+  for (const e of el.querySelectorAll('a[href^="#/"]')) if (!mayGo(e.getAttribute("href"))) { if (e.classList.contains("btn")) e.remove(); else e.removeAttribute("href"); }
+}
 export const two = (s) => { const p = String(s || "").split("|"); return p.length > 1 ? p[S.lang === "ar" ? 0 : 1] : p[0]; };
 
 /* ---- server ---- */
@@ -128,7 +141,7 @@ export function fld(name, label, { v = "", type = "text", req = false, hint = ""
 export const pair = (...x) => `<div class="pair">${x.join("")}</div>`;
 export const check = (name, label, on, value = "1") => `<label class="chk"><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}> <span>${label}</span></label>`;
 export const seg = (a, items, cur, label = "") => `<div class="seg" role="group" ${label ? `aria-label="${esc(label)}"` : ""}>${items.map(([v, x]) => `<button type="button" data-a="${a}" data-v="${esc(v)}" aria-pressed="${String(v) === String(cur)}">${x}</button>`).join("")}</div>`;
-export const tabs = (base, items, cur) => `<nav class="tabs">${items.map(([v, x]) => `<a href="#/${base}/${v}" data-tour="tab-${v}" ${v === cur ? 'aria-current="page"' : ""}>${x}</a>`).join("")}</nav>`;
+export const tabs = (base, items, cur) => `<nav class="tabs">${items.filter(([v]) => mayGo(`#/${base}/${v}`)).map(([v, x]) => `<a href="#/${base}/${v}" data-tour="tab-${v}" ${v === cur ? 'aria-current="page"' : ""}>${x}</a>`).join("")}</nav>`;
 export const monthNav = (base, m, ex = "") => `<div class="mnav"><a class="ic" href="#/${base}/${addMonths(m, -1)}" aria-label="${L("الشهر السابق", "Previous month")}">${icon("chevron-left", "flip")}</a><b>${month(m)}</b><a class="ic" href="#/${base}/${addMonths(m, 1)}" aria-label="${L("الشهر التالي", "Next month")}">${icon("chevron-right", "flip")}</a>${ex}</div>`;
 export const bar = (a, b) => `<div class="pg"><bdi dir="ltr">${b ? `${a}/${b}` : a}</bdi>${b && b <= 16 ? frames(a, b) : b ? `<i style="--w:${Math.min(100, (a / b) * 100)}%" class="${a > b ? "over" : ""}"></i>` : ""}</div>`;
 export const table = (heads, rows, empty) => rows.length ? `<div class="tw"><table><thead><tr>${heads.map((h) => (Array.isArray(h) ? `<th class="${h[1]}">${h[0]}</th>` : `<th>${h}</th>`)).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>` : `<p class="mute">${empty}</p>`;
@@ -144,7 +157,7 @@ let lastFocus = null;
 export function dlg(title, html, { wide = false, tools = "", cls = "" } = {}) {
   const d = $("dlg"), next = d.open; if (!next) lastFocus = document.activeElement;
   d.className = cls || (wide ? "wide" : ""); d.innerHTML = `<div class="hd"><h2 id="dt" tabindex="-1" autofocus>${title}</h2><span class="tools">${tools}${ib("close", "", "x", L("إغلاق", "Close"))}</span></div><div class="bd">${html}</div>`;
-  S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0; if (next) $("dt").focus({ preventScroll: true });   // the next step of an open window is read out too
+  fit(d); S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0; if (next) $("dt").focus({ preventScroll: true });   // the next step of an open window is read out too
 }
 export const closed = { fn: null };
 export function shut() { const d = $("dlg"), was = d.open; if (was) d.close(); d.innerHTML = ""; S.dirty = false; if (was) hooks.closed(); if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }

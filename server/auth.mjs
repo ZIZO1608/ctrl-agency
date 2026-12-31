@@ -61,9 +61,9 @@ export function makeAuth(db){
     return "bad";
   }
   const BAD_CODE = () => fail(400, "الرمز غير صحيح أو استُعمل من قبل. انتظر الرمز التالي.|That code is wrong or already used. Wait for the next one.", "code");
-  const usable = (l) => { const u = l && l.expires > Date.now() && db.one("SELECT * FROM users WHERE id=? AND active=1", l.user_id); if (!u) throw fail(410, "انتهت صلاحية هذا الرابط أو استُعمل من قبل. اطلب رابطاً جديداً من الإدارة.|This link has expired or was already used. Ask management for a new one.", "link"); return u; };
+  const usable = (l) => { const u = l && l.expires > Date.now() && db.one("SELECT * FROM users WHERE id=? AND active=1", l.user_id); if (!u || !api.trust(l.created_by, u)) throw fail(410, "انتهت صلاحية هذا الرابط أو استُعمل من قبل. اطلب رابطاً جديداً من الإدارة.|This link has expired or was already used. Ask management for a new one.", "link"); return u; };
   const api = {
-    DAYS, issue, check, miss, key, record,
+    DAYS, issue, check, miss, key, record, trust: () => true,   // replaced in index.mjs by the check in access.mjs
     // a try is counted before the slow check, so many at once can't slip past the limit
     async login({ username, password, code, keep }, who){
       const name = String(username || "").trim().toLowerCase(), a = key("ip", who.ip), b = key("u", name, who.ip);
@@ -75,8 +75,11 @@ export function makeAuth(db){
       const how = second(u, code); if (how === "bad") { record(u.id, 0, who, "code"); throw BAD_CODE(); }
       tries.delete(b); const t = tries.get(a); if (t) t.n--;
       if (how === "need") return { need: "code" };
+      if (u.must_change) api.temp(u);
       return { user: u, how, known: record(u.id, 1, who, how || "password"), token: issue(u, { ...who, keep }) };
     },
+    // a password someone else typed stops working with the person who typed it, or once the account can open more than they can
+    temp(u){ if (!api.trust(u.pass_by, u)) throw fail(401, "كلمة السر المؤقتة لم تعد تعمل. اطلب غيرها من الإدارة.|This temporary password no longer works. Ask management for a new one."); },
     async verify(user, password){ const k = key("pw", user.id); check(k, 8); miss(k); if (!(await matches(String(password || "").slice(0, 200), user.pass))) throw bad("كلمة السر الحالية غير صحيحة", "The current password is wrong"); tries.delete(k); },
     // someone who keeps using the system stays logged in, unless they asked not to be remembered
     kept: (t) => { const s = db.one("SELECT keep FROM sessions WHERE hash=?", sha(t)); return !!(s && s.keep); },

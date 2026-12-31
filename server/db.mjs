@@ -277,6 +277,14 @@ ALTER TABLE files ADD COLUMN first_id INTEGER;                     -- the first 
 ALTER TABLE files ADD COLUMN ver INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE files ADD COLUMN old INTEGER NOT NULL DEFAULT 0;       -- 1 = another version is the one in use
 CREATE INDEX files_shoot ON files(shoot_id);
+`, `
+CREATE TABLE roles (id INTEGER PRIMARY KEY, name_ar TEXT NOT NULL, name_en TEXT NOT NULL, can TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL) STRICT;
+ALTER TABLE users ADD COLUMN role_id INTEGER REFERENCES roles(id);   -- only with level 'employee'; empty = the ready-made role of the level
+ALTER TABLE users ADD COLUMN extra TEXT NOT NULL DEFAULT '{}';       -- switches changed for this person alone: {"money":1,"team":0}
+ALTER TABLE users ADD COLUMN pass_by INTEGER;                          -- who typed the temporary password (only means something with must_change)
+INSERT INTO roles(name_ar,name_en,can,created_at) VALUES
+  ('منسّق','Coordinator','["tasks","plan","shoots","clients","team"]',strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('محاسب','Accountant','["clients","prices","money"]',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
 `
 ];
 

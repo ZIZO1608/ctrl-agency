@@ -1,6 +1,6 @@
 /* The morning round: late work, clients one by one, money, the team, then your own day. The next step of a client is one sentence from fixed rules. */
-import { S, $, L, esc, boss, get, post, icon, ib, btn, list, toast, A, P, go, refresh, today, day, fmt, clock, m$, usd, user, mark, face, faces, tmark, hue, frames, count, wa, KIND, CR } from "/lib.js";
-const R = { c: 0, d: null }, ORDER = ["late", "clients", "money", "team", "me"];
+import { S, $, L, esc, can, get, post, icon, ib, btn, list, toast, A, P, go, refresh, today, day, fmt, clock, m$, usd, user, mark, face, faces, tmark, hue, frames, count, wa, KIND, CR } from "/lib.js";
+const R = { c: 0, d: null };   // the steps come from the server: each person gets the parts they work on
 const NAME = () => ({ late: L("المتأخر", "Late work"), clients: L("الزبائن", "Clients"), money: L("المال", "Money"), team: L("الفريق", "Team"), me: L("يومك أنت", "Your day") });
 const q = (t) => `<bdi>${esc(t)}</bdi>`, days = (n) => count(n, "يوم", "يومين", "أيام", "يوماً", "day", "days"), tasksN = (n) => count(n, "مهمة", "مهمتان", "مهام", "مهمة", "task", "tasks");
 
@@ -23,7 +23,7 @@ const SAY = {
 const lk = (h, x, c = "") => `<a class="btn ${c}" href="${h}">${x}</a>`;
 /* the button that does it */
 const DO = {
-  shoot: (n, c, p) => btn("shoot-done", n.id, L("نعم، تم", "Yes, it did"), p) + btn("shoot-move", n.id, L("تأجّل", "Postponed")), late: (n, c, p) => lk(`#/task/${n.id}`, L("افتح المهمة", "Open the task"), p), review: (n, c, p) => lk(`#/task/${n.id}`, L("راجع العمل", "Review it"), p), send: (n, c, p) => lk(`#/task/${n.id}`, L("افتح وأرسل", "Open and send"), p), wait: (n, c, p) => lk(`#/task/${n.id}`, L("افتح وذكّره", "Open and remind"), p), hold: (n, c, p) => lk(`#/task/${n.id}`, L("افتح المهمة", "Open the task"), p),
+  shoot: (n, c, p) => !can("shoots") ? "" : btn("shoot-done", n.id, L("نعم، تم", "Yes, it did"), p) + btn("shoot-move", n.id, L("تأجّل", "Postponed")), late: (n, c, p) => !n.open ? "" : lk(`#/task/${n.id}`, L("افتح المهمة", "Open the task"), p), review: (n, c, p) => !n.open ? "" : lk(`#/task/${n.id}`, L("راجع العمل", "Review it"), p), send: (n, c, p) => !n.open ? "" : lk(`#/task/${n.id}`, L("افتح وأرسل", "Open and send"), p), wait: (n, c, p) => !n.open ? "" : lk(`#/task/${n.id}`, L("افتح وذكّره", "Open and remind"), p), hold: (n, c, p) => !n.open ? "" : lk(`#/task/${n.id}`, L("افتح المهمة", "Open the task"), p),
   change: (n, c, p) => lk(`#/cal/${c.id}/${n.month}`, L("افتح التقويم", "Open the calendar"), p), plan: (n, c, p) => lk(`#/cal/${c.id}/${n.month}`, L("افتح التقويم", "Open the calendar"), p), extras: (n, c, p) => lk(`#/client/${c.id}`, L("قرّر الآن", "Decide now"), p), ends: (n, c, p) => lk(`#/client/${c.id}`, L("صفحة الزبون", "Client's page"), p), low: (n, c, p) => lk("#/ratings", L("افتح التقييم", "Open the rating"), p),
   owed: (n, c, p) => (c.phone ? `<a class="btn ${p}" target="_blank" rel="noopener" href="${esc(remind(c, n.usd))}">${L("تذكير واتساب", "Remind on WhatsApp")}</a>` : "") + btn("pay-new", c.id, L("دفع الآن", "They paid"), c.phone ? "" : p), book: (n, c, p) => btn("shoot-new", c.id, L("احجز تصويراً", "Book a shoot"), p)
 };
@@ -31,7 +31,7 @@ const remind = (c, sum) => wa(c.phone, c.lang === "en" ? `Hello, a small reminde
 /* the same sentence at the top of the client's own page */
 export const nextStep = (c) => { const n = c.next && c.next[0]; return n ? `<div class="nxt mid2" data-tour="client-next">${CR}<div><span class="mute">${L("الخطوة التالية", "Next step")}</span><b class="nx1">${SAY[n.k](n)}</b>${c.next.length > 1 ? `<p>${L("وبعدها:", "After that:")} ${c.next.slice(1, 3).map((x) => SAY[x.k](x)).join(L("، ", ", "))}</p>` : ""}</div><div class="acts">${n.k === "extras" || n.k === "ends" ? "" : DO[n.k](n, c, "p")}</div></div>` : ""; };
 
-const left = (d) => ORDER.filter((k) => !d.done.includes(k)), after = (k) => ORDER[ORDER.indexOf(k) + 1] || "end";
+const left = (d) => d.steps.filter((k) => !d.done.includes(k)), after = (k) => R.d.steps[R.d.steps.indexOf(k) + 1] || "end";
 const card = (h, cd, at, inside = "", acts = "") => `<div class="shot lt ${h}" data-tour="round-card">${CR}<span class="cd">${cd}</span><p class="at">${at}</p>${inside}<div class="acts">${acts}</div></div>`;
 const on = (k) => btn("rd-next", k, after(k) === "end" ? `${icon("check", "sm")} ${L("إنهاء الجولة", "Finish the round")}` : `${L("تم، التالي:", "Done, next:")} ${NAME()[after(k)]}`, "p");
 const skip = (k) => `<p class="ltn">${btn("rd-skip", k, L("تخطّي هذه الخطوة", "Skip this step"))}</p>`;
@@ -66,15 +66,15 @@ const V = {
   },
   end(d) {
     const l = left(d); return l.length ? `<div class="nxt lt0">${CR}<div><b>${L("بقي من الجولة", "Still open in the round")}</b><p>${l.map((k) => NAME()[k]).join(L("، ", ", "))}</p></div>${lk(`#/round/${l[0]}`, L("أكملها", "Continue"), "p")}</div>`
-      : `<div class="nxt ok lt0">${CR}<div><b>${L("انتهت الجولة، يوم موفق", "The round is done. Have a good day")}</b><p>${L("راجعت الزبائن والمال والفريق. تبدأ من جديد غداً.", "You went through the clients, the money and the team. It starts fresh tomorrow.")}</p></div>${lk("#/today", L("إلى اليوم", "Back to Today"), "p")}</div>`;
+      : `<div class="nxt ok lt0">${CR}<div><b>${L("انتهت الجولة، يوم موفق", "The round is done. Have a good day")}</b><p>${L("راجعت كل شيء. تبدأ من جديد غداً.", "You went through everything. It starts fresh tomorrow.")}</p></div>${lk("#/today", L("إلى اليوم", "Back to Today"), "p")}</div>`;
   }
 };
 P.round = {
-  boss: true, up: "#/today", topics: ["tasks", "shoots", "money", "clients", "round"], soft: true, title: () => L("جولة الصباح", "Morning round"), load: () => get("/round"),
+  need: "tasks|clients|money", up: "#/today", topics: ["tasks", "shoots", "money", "clients", "round"], soft: true, title: () => L("جولة الصباح", "Morning round"), load: () => get("/round"),
   leave() { R.c = 0; },
   view(d, k) {
-    R.d = d; S.round = left(d).length > 0; if (!ORDER.includes(k) && k !== "end") k = left(d)[0] || "end"; R.k = k;
-    return `<nav class="rds" aria-label="${L("خطوات الجولة", "Steps of the round")}" data-tour="round-steps">${ORDER.map((x) => `<a href="#/round/${x}" class="${d.done.includes(x) ? "ok" : ""}" ${x === k ? 'aria-current="step"' : ""}><i>${d.done.includes(x) ? icon("check", "sm") : ""}</i><span>${NAME()[x]}</span></a>`).join("")}</nav>${V[k](d)}`;
+    R.d = d; S.round = left(d).length > 0; if (!d.steps.includes(k) && k !== "end") k = left(d)[0] || "end"; R.k = k;
+    return `<nav class="rds" aria-label="${L("خطوات الجولة", "Steps of the round")}" data-tour="round-steps">${d.steps.map((x) => `<a href="#/round/${x}" class="${d.done.includes(x) ? "ok" : ""}" ${x === k ? 'aria-current="step"' : ""}><i>${d.done.includes(x) ? icon("check", "sm") : ""}</i><span>${NAME()[x]}</span></a>`).join("")}</nav>${V[k](d)}`;
   }
 };
 const to = (k) => { $("view").scrollTop = 0; return go(`#/round/${k}`); };
@@ -85,4 +85,4 @@ A["rd-seen"] = async (v) => {
   if (n) { R.c = n.id; await refresh.page(); const b = $("view").querySelector(".rdc a"); if (b) b.focus({ preventScroll: true }); } else await A["rd-next"]("clients");
 };
 /* on Today, until the round is finished */
-export const roundCard = (r) => (r ? `<div class="ask1 rdt" data-tour="round">${icon("list-checks")}<div><b>${r.begun ? L("أكمل جولة الصباح", "Finish the morning round") : L("ابدأ بجولة الصباح", "Start with the morning round")}</b><p>${r.begun ? L(`أنهيت <bdi>${r.n}</bdi> من <bdi>${r.of}</bdi>`, `${r.n} of ${r.of} done`) : L("المتأخر، ثم كل زبون، ثم المال والفريق. واحدة واحدة.", "Late work, each client, then money and the team. One at a time.")}</p></div>${r.begun ? frames(r.n, r.of) : ""}<a class="btn p" href="#/round">${r.begun ? L("أكمل", "Continue") : L("ابدأ", "Start")}</a></div>` : "");
+export const roundCard = (r) => (r ? `<div class="ask1 rdt" data-tour="round">${icon("list-checks")}<div><b>${r.begun ? L("أكمل جولة الصباح", "Finish the morning round") : L("ابدأ بجولة الصباح", "Start with the morning round")}</b><p>${r.begun ? L(`أنهيت <bdi>${r.n}</bdi> من <bdi>${r.of}</bdi>`, `${r.n} of ${r.of} done`) : L("كل ما يحتاج قرارك اليوم، واحدة واحدة.", "Everything that needs you today, one at a time.")}</p></div>${r.begun ? frames(r.n, r.of) : ""}<a class="btn p" href="#/round">${r.begun ? L("أكمل", "Continue") : L("ابدأ", "Start")}</a></div>` : "");

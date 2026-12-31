@@ -4,7 +4,7 @@ const HOUR = 3600e3, r1 = (x) => Math.round(x * 10) / 10;
 const SHOOT = "(substr(s.end,1,2)*60+substr(s.end,4,2)-substr(s.start,1,2)*60-substr(s.start,4,2))/60.0";
 
 export function loadRoutes({ on, db, h }){
-  const { all, one } = db, { cname } = h;
+  const { all, one } = db, { cname, can } = h;
   const saturday = (d) => addDays(d, -((weekday(d) + 1) % 7));
   // how long a piece takes here: the real average of the last three months, or a careful guess until there are three finished ones
   function usual(){
@@ -26,7 +26,7 @@ export function loadRoutes({ on, db, h }){
     });
     return { from: a, cap, day_hours: s.day_hours, team };
   }
-  on("GET", "/api/time/load/:date", "mgmt", (c) => week(V.date(c.p.date, "التاريخ / Date")));
+  on("GET", "/api/time/load/:date", "team", (c) => week(V.date(c.p.date, "التاريخ / Date")));
 
   /* the hours a package pays for: typed for the client, or the fee divided by what one hour costs us. Work charged on its own is not counted */
   function clientHours(month, only = 0){
@@ -36,12 +36,14 @@ export function loadRoutes({ on, db, h }){
       UNION ALL SELECT s.client_id, ${SHOOT} h FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id WHERE s.status='done' AND s.date LIKE ?1) WHERE client_id IS NOT NULL GROUP BY client_id`, month + "-%", Date.now())) used.set(x.client_id, x.h);
     return all(`SELECT id,name,fee,hours_month FROM clients WHERE active=1 ${only ? "AND id=?" : ""} ORDER BY name`, ...(only ? [only] : [])).map((c) => { const own = !!c.hours_month, limit = own ? c.hours_month : s.hour_rate && c.fee ? c.fee / s.hour_rate : null, u = used.get(c.id) || 0; return { client_id: c.id, name: c.name, used: r1(u), limit: limit ? r1(limit) : null, own, part: limit ? u / limit : null }; });
   }
-  on("GET", "/api/time/clients/:month", "mgmt", (c) => ({ month: V.month(c.p.month, "month"), rate: db.settings().hour_rate, clients: clientHours(c.p.month).sort((a, b) => (b.part ?? -1) - (a.part ?? -1) || b.used - a.used) }));
+  // a limit that comes from the fee would give the price away, so it is only for people who see prices
+  const hoursFor = (u, l) => (can(u, "prices", "money") ? l : l.map((x) => (x.own ? x : { ...x, limit: null, part: null })));
+  on("GET", "/api/time/clients/:month", "clients|team", (c) => ({ month: V.month(c.p.month, "month"), rate: can(c.user, "prices", "money") ? db.settings().hour_rate : null, clients: hoursFor(c.user, clientHours(c.p.month)).sort((a, b) => (b.part ?? -1) - (a.part ?? -1) || b.used - a.used) }));
   // said once at 80%, and once when they are used up
   function alarms(once, tell){
     const m = local().month; for (const c of clientHours(m)) if (c.part >= 0.8) {
       const over = c.part >= 1; once(`hours${over ? 100 : 80}:${c.client_id}:${m}`, () => { if (over) once(`hours80:${c.client_id}:${m}`, () => {}); tell(over ? { ar: [`انتهت ساعات ${c.name}`, `عملنا ${c.used} ساعة، والباقة تغطي ${c.limit}`], en: [`${c.name}: hours used up`, `${c.used} hours worked, the package covers ${c.limit}`] } : { ar: [`ساعات ${c.name} قاربت على الانتهاء`, `عملنا ${c.used} من ${c.limit} ساعة هذا الشهر`], en: [`${c.name}: hours almost used`, `${c.used} of ${c.limit} hours this month`] }, `#/client/${c.client_id}`); });
     }
   }
-  return { clientHours, alarms };
+  return { clientHours, hoursFor, alarms };
 }

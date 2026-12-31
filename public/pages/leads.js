@@ -6,7 +6,7 @@ const G = { new: ["new"], talk: ["contacted", "replied", "meeting", "proposal"],
 const waN = () => L(`واتساب اليوم: ${X.d.wa} من ${X.d.wa_max}، حتى لا يُحظر رقمك`, `WhatsApp today: ${X.d.wa} of ${X.d.wa_max}, so your number isn't blocked`);
 const by = (l) => (l.phone ? "WhatsApp" : l.social ? "Instagram" : l.email ? L("إيميل", "Email") : l.website ? L("الموقع", "Website") : "-");
 P.leads = {
-  dev: true, topics: ["leads"], title: () => L("زبائن جدد", "Leads"), load: async () => (X.d = await get("/leads")),
+  need: "leads", topics: ["leads"], title: () => L("زبائن جدد", "Leads"), load: async () => (X.d = await get("/leads")),
   tools: () => btn("lead-paste", "", `${icon("plus")}<span>${L("إضافة قائمة", "Add a list")}</span>`, "", `aria-label="${L("إضافة قائمة", "Add a list")}"`),
   view(d) {
     const n = (k) => d.rows.filter((l) => G[k].includes(l.status)).length, l = d.rows.filter((x) => G[X.f].includes(x.status)), due = d.rows.filter((x) => x.status === "contacted" && x.follow_on && x.follow_on <= today());

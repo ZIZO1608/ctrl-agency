@@ -3,7 +3,7 @@ import * as webpush from "web-push";
 import { iso, bad } from "./util.mjs";
 const HOSTS = [/^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/, /(^|\.)push\.apple\.com$/];
 
-export function makeNotify(db, broadcast, { send } = {}){
+export function makeNotify(db, broadcast, { send, access } = {}){
   let keys = db.getKv("vapid"); if (!keys) { keys = webpush.generateVAPIDKeys(); db.setKv("vapid", keys); }
   const site = String(process.env.PUBLIC_URL || "");
   webpush.setVapidDetails(site.startsWith("https://") ? site : "https://example.com", keys.publicKey, keys.privateKey);
@@ -32,6 +32,6 @@ export function makeNotify(db, broadcast, { send } = {}){
     }
     broadcast("notifications");
   }
-  const mgmt = () => db.all("SELECT id FROM users WHERE active=1 AND level IN ('admin','manager')").map((x) => x.id);
-  return { publicKey: keys.publicKey, subscribe, notify, push, mgmt };
+  // who("money"): everyone who may open that part. A notification about it goes to nobody else
+  return { publicKey: keys.publicKey, subscribe, notify, push, who: access.who };
 }

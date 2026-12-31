@@ -8,7 +8,7 @@ const shootCard = (s) => `<span class="cd">${L("هل تم هذا التصوير�
 const taskCard = (t) => { const a = workday(1), b = workday(7); return `<span class="cd">${ago(t.due)}</span><a class="at" href="#/task/${t.id}"><bdi>${esc(t.title)}</bdi></a><div class="who">${tmark(t)}<div><b>${esc(t.client || KIND()[t.kind])}</b><span>${STAGE()[t.stage]}</span></div></div><ul><li>${face(t.assignee_id)}${esc(user(t.assignee_id))}</li><li>${icon("calendar", "sm")}${day(t.due)}</li>${t.steps ? `<li>${icon("list-checks", "sm")}<bdi dir="ltr">${t.steps_done}/${t.steps}</bdi></li>` : ""}</ul>
   <div class="acts">${btn("lt-done", `${t.id}:${t.stage}`, t.stage === 3 ? L("الزبون وافق", "The client approved") : L("انتهت", "It's done"), "p")}${btn("lt-move", `${t.id}:${a}`, a === addDays(today(), 1) ? L("إلى الغد", "To tomorrow") : `${L("إلى", "To")} ${day(a)}`)}${btn("lt-move", `${t.id}:${b}`, L("بعد أسبوع", "In a week"))}${btn("lt-day", t.id, L("يوم آخر", "Another day"))}${btn("lt-no", t.id, L("لم تعد مطلوبة", "Not needed"))}</div>`; };
 P.late = {
-  boss: true, up: "#/tasks", topics: ["tasks", "shoots"], title: () => L("العمل المتأخر", "Late work"), load: () => get("/late"), leave() { Z.seen.clear(); Z.skip.clear(); },
+  need: "tasks|shoots", up: "#/tasks", topics: ["tasks", "shoots"], title: () => L("العمل المتأخر", "Late work"), load: () => get("/late"), leave() { Z.seen.clear(); Z.skip.clear(); },
   view(d) {
     const all = [...d.shoots.map((x) => ({ ...x, shoot: 1 })), ...d.tasks]; for (const x of all) Z.seen.add(key(x));
     let left = all.filter((x) => !Z.skip.has(key(x))); const passed = !left.length && all.length, total = Z.seen.size, done = total - all.length; Z.left = all.length;

@@ -74,8 +74,11 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 
 ## Accounts and signing in
 
-- Management invites people under Settings, Accounts. The system makes a one-time link (7 days) to send on WhatsApp; the person opens it and chooses a password nobody else sees. **New password** makes the same kind of link (24 hours) and signs the account out everywhere.
-- Roles: employee (own work, no prices), admin (everything in the agency), system manager (also leads, the developer page, backups and other managers' accounts).
+- Management invites people under Settings, Accounts. The system makes a one-time link (7 days) to send on WhatsApp; the person opens it and chooses a password nobody else sees. **Change password** gives a temporary password to pass on (they must choose their own when they sign in) or the same kind of link (24 hours); both sign the account out everywhere.
+- **Roles and switches** (`server/access.mjs`): 11 switches decide what a person opens (all tasks, client calendars, all shoots, clients, team, prices, invoices and cash, profit, settings, accounts, leads). Employee (own work, no prices), admin (all but leads) and system manager (everything, plus the developer page) are fixed. Management can add, copy, edit and delete other roles; Coordinator and Accountant come ready. A switch can also differ for one person ("Only them"). Changes apply at once, without signing in again.
+- Profit opens only together with prices and invoices, because its pages are made of them. A link or temporary password works only while whoever made it may still manage that account.
+- Limits: nobody gives or manages more than they have, only a system manager touches another one, nobody changes their own access. Removing a person signs them out and keeps their work; they can be brought back. An invitation nobody used is deleted.
+- A new route names its switch in `on(method, path, "tasks|money", ...)`; `test/roles.test.mjs` checks every route against every switch.
 - Two-step sign-in, signed-in devices and the personal sign-in history are on My account. Everyone's sign-ins and changes are under Settings, Security.
 - **Locked out, and nobody can help?** In Coolify open the app, **Terminal**, and run `node server/reset.mjs <username>`. It prints a one-time link. Add `--no-two` if the phone with the codes is lost too.
 

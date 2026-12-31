@@ -12,16 +12,16 @@ const mins = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)), hhmm = (m) 
 export const lines = (s) => [...new Set(String(s || "").split("\n").map((x) => x.replace(/^\s*(?:[-*•]|\d{1,2}[.)-])\s+/, "").trim()).filter(Boolean))];
 
 export function sheetRoutes({ on, db, notes, broadcast, h }){
-  const { all, one, run, tx, insert, update, log } = db, { row, id, boss, no, nf, shoot, portal, cname } = h;
+  const { all, one, run, tx, insert, update, log } = db, { row, id, can, no, nf, shoot, portal, cname } = h;
   const pics = (s) => all("SELECT id,name,mime,user_id FROM files WHERE shoot_id=? ORDER BY id", s), links = (s) => all("SELECT id,url,title FROM shoot_links WHERE shoot_id=? ORDER BY id", s);
   const shots = (s) => { const t = new Map(all("SELECT text,user_id FROM shoot_shots WHERE shoot_id=?", s.id).map((x) => [x.text, x.user_id])); return lines(s.shots).map((text) => ({ text, done: t.has(text), by: t.get(text) ?? null })); };
   const people = (s, full) => [
     ...all("SELECT u.id,u.name_ar,u.name_en,u.jobs,k.arrive,k.coming,k.seen_at FROM shoot_crew k JOIN users u ON u.id=k.user_id WHERE k.shoot_id=? ORDER BY COALESCE(k.arrive,?),u.id", s.id, s.start).map((k) => ({ key: `u${k.id}`, user_id: k.id, name: { ar: k.name_ar, en: k.name_en }, jobs: JSON.parse(k.jobs), arrive: k.arrive, coming: k.coming, seen_at: k.seen_at })),
     ...all("SELECT o.id,o.name,o.phone,k.arrive,k.coming,k.seen_at FROM shoot_out k JOIN outsiders o ON o.id=k.out_id WHERE k.shoot_id=? ORDER BY o.id", s.id).map((k) => ({ key: `o${k.id}`, out_id: k.id, name: { ar: k.name, en: k.name }, jobs: ["photographer"], arrive: k.arrive, coming: k.coming, seen_at: k.seen_at, ...(full ? { phone: k.phone } : {}) }))];
-  const more = (s, u) => ({ list: shots(s), pics: pics(s.id), links: links(s.id), people: people(s, !u || boss(u)) });
+  const more = (s, u) => ({ list: shots(s), pics: pics(s.id), links: links(s.id), people: people(s, !u || can(u, "shoots")) });
   const open = (s) => { if (s.status !== "planned") throw bad("هذا التصوير انتهى", "This shoot is closed"); return s; };
-  // once the client has it, only management changes what they see
-  const mayBoard = (c, s) => { if (s.board && !boss(c.user)) throw bad("الزبون يرى هذه الصفحة الآن. اطلب من الإدارة التعديل.", "The client is looking at this now. Ask management to change it."); };
+  // once the client has it, only whoever plans the shoots changes what they see
+  const mayBoard = (c, s) => { if (s.board && !can(c.user, "shoots")) throw bad("الزبون يرى هذه الصفحة الآن. اطلب من الإدارة التعديل.", "The client is looking at this now. Ask management to change it."); };
   const touched = (i) => { run("UPDATE shoots SET board='again' WHERE id=? AND board='ok'", i); broadcast("shoots"); };
   const crewIds = (i) => all("SELECT user_id FROM shoot_crew WHERE shoot_id=?", i).map((x) => x.user_id), when = (s) => ({ ar: `${cname(s.client_id)}، ${s.date} ${s.start}`, en: `${cname(s.client_id)}, ${s.date} ${s.start}` });
 
@@ -33,12 +33,12 @@ export function sheetRoutes({ on, db, notes, broadcast, h }){
   }
 
   on("GET", "/api/sheet/:date", "staff", (c) => {
-    const d = V.date(c.p.date, "date"), u = c.user, b = boss(u), l = all(`SELECT s.* FROM shoots s WHERE s.status<>'cancelled' AND s.date=?${b ? "" : ` AND EXISTS (SELECT 1 FROM shoot_crew k WHERE k.shoot_id=s.id AND k.user_id=${u.id})`} ORDER BY s.start,s.id`, d);
+    const d = V.date(c.p.date, "date"), u = c.user, b = can(u, "shoots"), l = all(`SELECT s.* FROM shoots s WHERE s.status<>'cancelled' AND s.date=?${b ? "" : ` AND EXISTS (SELECT 1 FROM shoot_crew k WHERE k.shoot_id=s.id AND k.user_id=${u.id})`} ORDER BY s.start,s.id`, d);
     return { date: d, shoots: l.map((s) => ({ ...s, client: cname(s.client_id), ...more(s, u) })) };
   });
   // said by the page itself, so a copy saved on the phone or a link preview doesn't count as reading it
   on("POST", "/api/shoots/:id/seen", "staff", (c) => { const s = shoot(c), r = run("UPDATE shoot_crew SET seen_at=? WHERE shoot_id=? AND user_id=? AND seen_at IS NULL", iso(), s.id, c.user.id); if (r.changes) broadcast("shoots"); return {}; });
-  on("PUT", "/api/shoots/:id/sheet", "mgmt", (c) => tx(() => {
+  on("PUT", "/api/shoots/:id/sheet", "shoots", (c) => tx(() => {
     const s = open(shoot(c)), n = { contact: V.str(c.b.contact, "الاسم / Name", { max: 80 }), contact_phone: V.phone(c.b.contact_phone, "الهاتف / Phone"), crew_note: V.str(c.b.crew_note, "الملاحظة / Note", { max: 2000 }) }, tell = [];
     const other = n.contact !== s.contact || n.contact_phone !== s.contact_phone || n.crew_note !== s.crew_note; update("shoots", s.id, n);
     for (const p of people(s)) {
@@ -64,10 +64,10 @@ export function sheetRoutes({ on, db, notes, broadcast, h }){
   on("POST", "/api/shoots/:id/links", "staff", (c) => tx(() => { const s = open(shoot(c)); mayBoard(c, s); if (links(s.id).length >= LINKS) throw bad(`${LINKS} رابطاً كحد أقصى`, `${LINKS} links at most`); const url = V.url(c.b.url, "الرابط / Link"); if (!url) throw bad("اكتب الرابط", "Enter the link"); const i = insert("shoot_links", { shoot_id: s.id, url, title: V.str(c.b.title, "الوصف / Description", { max: 120 }) }); touched(s.id); return { id: i }; }));
   on("DELETE", "/api/shoots/:id/links/:link", "staff", (c) => { const s = open(shoot(c)); mayBoard(c, s); run("DELETE FROM shoot_links WHERE shoot_id=? AND id=?", s.id, V.int(c.p.link, "link", { min: 1 })); touched(s.id); return {}; });
   const file = (u, f) => shoot({ user: u, p: { id: String(f.shoot_id) } });
-  function dropFile(c, f){ const s = open(file(c.user, f)); mayBoard(c, s); if (!boss(c.user) && f.user_id !== c.user.id) throw no(); return () => touched(s.id); }
+  function dropFile(c, f){ const s = open(file(c.user, f)); mayBoard(c, s); if (!can(c.user, "shoots") && f.user_id !== c.user.id) throw no(); return () => touched(s.id); }
 
   /* ---- the client says yes before the day ---- */
-  on("POST", "/api/shoots/:id/board", "mgmt", (c) => tx(() => {
+  on("POST", "/api/shoots/:id/board", "shoots", (c) => tx(() => {
     const s = open(shoot(c)); if (Number(c.b.off)) { update("shoots", s.id, { board: "" }); broadcast("shoots"); return {}; }
     if (s.date < local().date) throw bad("مضى موعد هذا التصوير", "This shoot's day has passed"); if (!lines(s.shots).length && !pics(s.id).length && !links(s.id).length) throw bad("أضف اللقطات أو الصور أولاً", "Add the shots or some pictures first");
     if (s.board !== "ok") update("shoots", s.id, { board: "sent", board_at: iso(), board_seen: null, board_note: "" }); log(c.user, "send", "shoot", s.id, `${cname(s.client_id)}: shots`); broadcast("shoots"); return { token: row("clients", s.client_id).portal };
@@ -78,12 +78,12 @@ export function sheetRoutes({ on, db, notes, broadcast, h }){
   on("POST", "/api/p/:token/boards/:id", "open", (c) => tx(() => {
     const s = mine(c), yes = V.one(c.b.say, ["ok", "change"], "say") === "ok", note = yes ? "" : V.str(c.b.note, "ما المطلوب تعديله / What to change", { max: 2000, req: true }); if (yes && s.board === "ok") return {};
     update("shoots", s.id, { board: yes ? "ok" : "change", board_note: note, board_seen: s.board_seen || iso() }); log(null, yes ? "approve" : "change", "shoot", s.id, `${cname(s.client_id)}${note ? `: ${note}` : ""}`); const w = when(s);
-    notes.notify([...new Set([...notes.mgmt(), ...(yes ? crewIds(s.id) : [])])], yes ? { ar: ["الزبون وافق على اللقطات", w.ar], en: ["The client approved the shots", w.en] } : { ar: ["الزبون يريد تعديل اللقطات", `${w.ar}: ${note}`.slice(0, 200)], en: ["The client wants other shots", `${w.en}: ${note}`.slice(0, 200)] }, `#/shoot/${s.id}`); broadcast("shoots"); return {};
+    notes.notify([...new Set([...notes.who("shoots"), ...(yes ? crewIds(s.id) : [])])], yes ? { ar: ["الزبون وافق على اللقطات", w.ar], en: ["The client approved the shots", w.en] } : { ar: ["الزبون يريد تعديل اللقطات", `${w.ar}: ${note}`.slice(0, 200)], en: ["The client wants other shots", `${w.en}: ${note}`.slice(0, 200)] }, `#/shoot/${s.id}`); broadcast("shoots"); return {};
   }));
   const forClient = (x, f) => !!(f.shoot_id && one("SELECT 1 FROM shoots WHERE id=? AND client_id=? AND board<>'' AND status='planned'", f.shoot_id, x.id));
 
   /* ---- a photographer from outside: one link, their own time, yes or no ---- */
-  on("POST", "/api/shoots/:id/out/:out", "mgmt", (c) => tx(() => { const s = open(shoot(c)), o = V.int(c.p.out, "out", { min: 1 }), k = one("SELECT token FROM shoot_out WHERE shoot_id=? AND out_id=?", s.id, o); if (!k) throw nf(); const t = k.token || token(18); if (!k.token) run("UPDATE shoot_out SET token=? WHERE shoot_id=? AND out_id=?", t, s.id, o); return { token: t }; }));
+  on("POST", "/api/shoots/:id/out/:out", "shoots", (c) => tx(() => { const s = open(shoot(c)), o = V.int(c.p.out, "out", { min: 1 }), k = one("SELECT token FROM shoot_out WHERE shoot_id=? AND out_id=?", s.id, o); if (!k) throw nf(); const t = k.token || token(18); if (!k.token) run("UPDATE shoot_out SET token=? WHERE shoot_id=? AND out_id=?", t, s.id, o); return { token: t }; }));
   const guest = (c) => { const k = one("SELECT * FROM shoot_out WHERE token=?", c.p.token), s = k && row("shoots", k.shoot_id); if (!s || s.date < addDays(local().date, -2)) throw nf(); return [s, k]; };
   on("GET", "/api/s/:token", "open", (c) => {
     const [s, k] = guest(c), set = db.settings(), head = { agency: { ar: set.agency_ar, en: set.agency_en, phone: set.phone }, client: cname(s.client_id), title: s.title, date: s.date, status: s.status }; if (s.status === "cancelled") return head;
@@ -92,7 +92,7 @@ export function sheetRoutes({ on, db, notes, broadcast, h }){
   on("POST", "/api/s/:token/seen", "open", (c) => { const [s, k] = guest(c); if (!c.user && !k.seen_at) { run("UPDATE shoot_out SET seen_at=? WHERE token=?", iso(), c.p.token); broadcast("shoots"); } return {}; });
   on("POST", "/api/s/:token/coming", "open", (c) => tx(() => {
     const [s, k] = guest(c), v = V.one(c.b.say, ["yes", "no"], "say"); open(s); if (k.coming === v) return {}; run("UPDATE shoot_out SET coming=?,seen_at=COALESCE(seen_at,?) WHERE token=?", v, iso(), c.p.token); const n = row("outsiders", k.out_id).name, w = when(s); log(null, v === "yes" ? "confirm" : "decline", "shoot", s.id, n);
-    notes.notify(notes.mgmt(), v === "yes" ? { ar: [`${n} أكّد الحضور`, w.ar], en: [`${n} is coming`, w.en] } : { ar: [`${n} لا يستطيع الحضور`, w.ar], en: [`${n} can't come`, w.en] }, `#/shoot/${s.id}`); broadcast("shoots"); return {};
+    notes.notify(notes.who("shoots"), v === "yes" ? { ar: [`${n} أكّد الحضور`, w.ar], en: [`${n} is coming`, w.en] } : { ar: [`${n} لا يستطيع الحضور`, w.ar], en: [`${n} can't come`, w.en] }, `#/shoot/${s.id}`); broadcast("shoots"); return {};
   }));
   on("GET", "/api/s/:token/files/:id", "open", (c) => { const [s] = guest(c), f = row("files", id(c)); if (f.shoot_id !== s.id || s.status === "cancelled") throw nf(); return c.file(f); });
   return { more, moved, touched, boards, forClient, file, dropFile };

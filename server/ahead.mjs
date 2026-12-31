@@ -32,6 +32,6 @@ export function aheadRoutes({ on, db, money, daily }){
     const owe = owed - nextDrafts - nextOpen;
     return { month: m, now: t.month, clients, repeats, salaries, work, usual, past: past.length, in: inn, out, held, owed: owe, pay, end: held + owe - pay + inn - out, no_rate: !rate && repeats.some((r) => r.currency === "SYP") };
   }
-  on("GET", "/api/ahead", "mgmt", ahead);
+  on("GET", "/api/ahead", "profit", ahead);
   return { ahead };
 }

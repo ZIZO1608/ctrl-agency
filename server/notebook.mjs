@@ -8,7 +8,7 @@ const flat = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0
 const label = (n) => (n.title || n.body.trim().split("\n")[0] || "").slice(0, 80);
 
 export function noteRoutes({ on, db, notes, broadcast, h }){
-  const { all, one, run, insert, update, tx } = db, { id, row, person, boss, nf, no, MIME } = h;
+  const { all, one, run, insert, update, tx } = db, { id, row, person, can: may, nf, no, MIME } = h;
   const SEE = "(n.owner_id=? OR n.share='team' OR (n.share='some' AND EXISTS (SELECT 1 FROM note_people p WHERE p.note_id=n.id AND p.user_id=?)))";
   const open = (u, i) => { const n = Number.isInteger(i) && one(`SELECT n.* FROM notes n WHERE n.id=? AND ${SEE}`, i, u.id, u.id); if (!n) throw nf(); return n; };
   const can = (u, n) => n.owner_id === u.id || !!n.can_edit;
@@ -75,7 +75,7 @@ export function noteRoutes({ on, db, notes, broadcast, h }){
   }));
   // a person who left can't take their team notes down any more, so management can. Nobody else's note can be deleted
   const gone = (n) => n.share === "team" && !row("users", n.owner_id).active;
-  on("DELETE", "/api/notes/:id", "staff", (c) => { const n = open(c.user, id(c)); if (n.owner_id !== c.user.id && !(boss(c.user) && gone(n))) throw no(); const l = tx(() => { const f = all("SELECT path FROM files WHERE note_id=?", n.id); run("DELETE FROM notes WHERE id=?", n.id); run("DELETE FROM notifications WHERE url=?", `#/note/${n.id}`); return f; }); for (const f of l) fs.rmSync(path.join(db.dir, "files", f.path), { force: true }); broadcast("notes"); return {}; });
+  on("DELETE", "/api/notes/:id", "staff", (c) => { const n = open(c.user, id(c)); if (n.owner_id !== c.user.id && !(may(c.user, "team") && gone(n))) throw no(); const l = tx(() => { const f = all("SELECT path FROM files WHERE note_id=?", n.id); run("DELETE FROM notes WHERE id=?", n.id); run("DELETE FROM notifications WHERE url=?", `#/note/${n.id}`); return f; }); for (const f of l) fs.rmSync(path.join(db.dir, "files", f.path), { force: true }); broadcast("notes"); return {}; });
 
   /* ---- checklist: every line is saved on its own, so two people can tick at once ---- */
   const line = (c) => { const x = row("note_items", id(c)); return [x, write(c, x.note_id)]; };

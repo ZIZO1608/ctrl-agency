@@ -1,5 +1,5 @@
 /* The frame around the screens: login, menu, addresses, live updates, reminders bar. */
-import { S, $, L, esc, boss, dev, get, post, hooks, icon, btn, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, Oops, api, face, CR, workName } from "/lib.js";
+import { S, $, L, esc, can, mayGo, fit, get, post, hooks, icon, btn, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, Oops, api, face, CR, workName } from "/lib.js";
 import "/pick.js";
 import "/when.js";
 import { find, wire } from "/cmd.js";
@@ -52,12 +52,13 @@ async function enter() {
 async function resub() { try { if (Notification.permission !== "granted") return; const r = await navigator.serviceWorker.getRegistration(), s = r && (await r.pushManager.getSubscription()); if (s) await post("/push", { sub: s.toJSON() }); } catch {} }
 
 /* ---- menu ---- */
-const items = () => [["today", L("اليوم", "Today"), "sun"], ["tasks", L("المهام", "Tasks"), "square-check-big"], ["calendar", L("التقويم", "Calendar"), "calendar"], ["chat", L("المحادثات", "Chat"), "message-circle"], ...(boss() || S.boot.user.jobs.includes("photographer") ? [["sessions", L("جلسات التصوير", "Photo sessions"), "camera"]] : []), ["time", L("وقتي", "My time"), "timer"], ["notes", L("الملاحظات", "Notes"), "notebook-pen"],
-  ...(boss() ? [["clients", L("الزبائن", "Clients"), "users"]] : []), ["refs", L("الريفرنسات", "References"), "folder"], ...(S.boot.ai || dev() ? [["helper", L("مساعد الكتابة", "Writing helper"), "wand-sparkles"]] : []), ["team", L("الفريق", "Team"), "trophy"], ...(boss() ? [["money", L("المالية", "Money"), "receipt"]] : []),
-  ["reports", boss() ? L("التقارير", "Reports") : L("تقريري", "My report"), "chart-column"], ...(dev() ? [["leads", L("زبائن جدد", "Leads"), "search"]] : []), ...(boss() ? [["settings", L("الإعدادات", "Settings"), "settings"]] : [])];
+const items = (u = S.boot.user, can = (...k) => k.some((x) => u.can.includes(x))) => [["today", L("اليوم", "Today"), "sun"], ["tasks", L("المهام", "Tasks"), "square-check-big"], ["calendar", L("التقويم", "Calendar"), "calendar"], ["chat", L("المحادثات", "Chat"), "message-circle"], ...(can("shoots", "money") || u.jobs.includes("photographer") ? [["sessions", L("جلسات التصوير", "Photo sessions"), "camera"]] : []), ["time", L("وقتي", "My time"), "timer"], ["notes", L("الملاحظات", "Notes"), "notebook-pen"],
+  ...(can("clients") ? [["clients", L("الزبائن", "Clients"), "users"]] : []), ["refs", L("الريفرنسات", "References"), "folder"], ...(S.boot.ai || can("dev") ? [["helper", L("مساعد الكتابة", "Writing helper"), "wand-sparkles"]] : []), ["team", L("الفريق", "Team"), "trophy"], ...(can("money", "prices", "profit") ? [["money", L("المالية", "Money"), "receipt"]] : []),
+  ["reports", can("team", "clients", "profit") ? L("التقارير", "Reports") : L("تقريري", "My report"), "chart-column"], ...(can("leads") ? [["leads", L("زبائن جدد", "Leads"), "search"]] : []), ...(can("settings", "users", "dev") ? [["settings", L("الإعدادات", "Settings"), "settings"]] : [])];
+hooks.menu = (u) => items(u);
 const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", note: "notes", person: "team", late: "tasks", round: "today", photographer: "sessions" };
 /* the menu at the side: icons only, it opens when the mouse or the keyboard is on it. On a phone the same list slides in over the whole screen */
-const nav1 = (it, cur, c = "nav") => it.map(([k, x, i]) => `<a class="${c} ${c === "nav" && (["clients", "money", "settings"].includes(k) || (k === "refs" && !boss())) ? "gap" : ""}" href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${icon(i)}<span>${x}</span>${k === "chat" && S.boot.chat ? `<bdi class="bdg">${S.boot.chat}</bdi>` : ""}</a>`).join("");
+const nav1 = (it, cur, c = "nav") => it.map(([k, x, i]) => `<a class="${c} ${c === "nav" && (["clients", "money", "settings"].includes(k) || (k === "refs" && !can("clients"))) ? "gap" : ""}" href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${icon(i)}<span>${x}</span>${k === "chat" && S.boot.chat ? `<bdi class="bdg">${S.boot.chat}</bdi>` : ""}</a>`).join("");
 const here = () => { const mine = V.base === "me" || (V.base === "person" && (!V.args[0] || Number(V.args[0]) === S.boot.user.id)); return mine ? "person" : parent[V.base] || V.base; };
 const myself = (cur, c) => `<a class="${c}" href="#/person/${S.boot.user.id}" ${cur === "person" ? 'aria-current="page"' : ""} data-tour="my-page">${face(S.boot.user.id)}<span>${esc(S.boot.user.name[S.lang])}</span></a>`;
 function frame() {
@@ -155,7 +156,7 @@ async function route() {
     nav.own = true; try { await P[name].open(args); } catch (e) { if (e.code !== "login" && location.hash === h) { toast(e.message); if ($("dlg").open) shut(); else hooks.closed(); } }
     return;
   }
-  const pg = P[name]; if (!pg || (pg.boss && !boss()) || (pg.dev && !dev())) { history.replaceState({ i: nav.i }, "", "#/today"); return route(); }
+  const pg = P[name]; if (!pg || !mayGo(location.hash)) { history.replaceState({ i: nav.i }, "", pg && args.length && mayGo(`#/${name}`) ? `#/${name}` : "#/today"); return route(); }
   if (V.page && V.page !== pg && V.page.leave) V.page.leave();
   const same = V.base === name && V.args.join() === args.join() && V.page; V.base = name; V.args = args; await draw(!same);
 }
@@ -168,14 +169,14 @@ async function draw(top, live = false) {
     const kept = top ? [] : [...view.querySelectorAll("form[data-touched]")].filter((x) => x !== S.sending).map((x) => [x.dataset.f, x.dataset.req, [...x.elements].map((e) => [e.name, e.type === "checkbox" ? e.checked : e.value])]);
     const y = view.scrollTop, f = document.activeElement, key = !top && f && view.contains(f) && (f.id || (f.dataset && f.dataset.a && `[data-a="${f.dataset.a}"][data-v="${CSS.escape(f.dataset.v || "")}"]`));
     if (!top && pg.patch && pg.patch(data)) return head(pg, data);
-    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); head(pg, data); tick(); if (pg.after) pg.after(data, V.args);
+    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); fit(view); head(pg, data); tick(); if (pg.after) pg.after(data, V.args);
     for (const [n, req, l] of kept) { const x = view.querySelector(`form[data-f="${n}"]`); if (!x || x.elements.length !== l.length) continue; x.dataset.touched = 1; if (req) x.dataset.req = req; l.forEach(([k, v], i) => { const e = x.elements[i]; if (e.name !== k || e.type === "file") return; if (e.type === "checkbox") e.checked = v; else e.value = v; }); }
     if (!top) S.vd = !!view.querySelector("form[data-touched]:not([data-f=lead-find])");
     view.scrollTop = top ? 0 : y; const tb = view.querySelector(".tabs [aria-current]"); if (tb && tb.parentElement.scrollWidth > tb.parentElement.clientWidth) tb.scrollIntoView({ block: "nearest", inline: "center" }); if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }
   } catch (e) { if (seq !== V.seq || e.code === "login") return; if (!(e instanceof Oops)) report(e); if (top || !V.data) view.innerHTML = `<div class="ask1"><div><b>${esc(e instanceof Oops ? e.message : L("حدث خطأ بهذه الصفحة", "Something went wrong on this page"))}</b></div>${btn("again", "", L("جرّب مرة ثانية", "Try again"), "p")}</div>`; else if (soft || e.code !== "offline") toast(e.message); }
 }
 let bellN = 0;
-function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; bell(); }
+function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; fit($("top")); bell(); }
 function bell() { bellN = S.boot.unread; const b = $("bell"); if (b) { b.classList.toggle("on", bellN > 0); b.querySelector("i").textContent = bellN > 9 ? "9+" : bellN || ""; } }
 refresh.page = () => draw(false);
 A.bell = async () => {
@@ -199,7 +200,11 @@ function live() {
 }
 async function flush() {
   if (!S.boot || document.hidden) return; const t = [...topics]; topics.clear(); const all = t.includes("*"), hit = (l) => all || (l || []).some((x) => t.includes(x));
-  try { if (hit(["notifications", "settings", "clients", "time", "chat", "reads", "money", "people"])) await refresh.boot(); } catch { return; }
+  try { if (hit(["notifications", "settings", "clients", "time", "chat", "reads", "money", "people", "access"])) {
+    const was = S.boot.user.can, had = String(was); await refresh.boot(); const now = S.boot.user.can;
+    // your access was changed by someone: the menu follows at once, and what this device kept of a closed part goes away
+    if (had !== String(now)) { frame(); if (was.some((k) => !now.includes(k))) { forget(); const h = location.hash, over = P[parse()[0]] && P[parse()[0]].over; if ($("dlg").open && !over && !S.dirty) shut(); if (!mayGo(h)) return route(); } topics.clear(); if (V.page && !S.vd) await draw(false, true); return; }
+  } } catch { return; }
   if (V.page && !S.vd && hit(V.page.topics)) await draw(false, true);   // a half-filled form is never redrawn under your hands
   const [n, ...args] = parse(); if ($("dlg").open && P[n] && P[n].over && S.pop === n && !S.dirty && hit(P[n].topics)) P[n].open(args, true).catch(() => {});
 }

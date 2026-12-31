@@ -5,7 +5,7 @@ const HOUR = 3600e3, NUDGE = 45 * 60e3;
 export const WHAT = { meeting: ["اجتماع", "Meeting"], client: ["تواصل مع زبون", "Talking to a client"], prep: ["تجهيز وديكور", "Preparation and decor"], print: ["متابعة طباعة", "Print follow-up"], admin: ["ترتيب وإدارة", "Office work"], other: ["عمل آخر", "Other work"] };
 
 export function timeRoutes({ on, db, notes, broadcast, stage, h }){
-  const { all, one, run, insert, update, tx, log } = db, { id, row, client, boss, no, cname, task } = h;
+  const { all, one, run, insert, update, tx, log } = db, { id, row, client, can: may, no, cname, task } = h;
   const SEL = "SELECT e.*, t.title, t.kind, t.plan_min, COALESCE(t.client_id,e.client_id) cid FROM time_entries e LEFT JOIN tasks t ON t.id=e.task_id";
   const hours = (w, ...a) => one(`SELECT COALESCE(SUM(COALESCE(end,asked,${Date.now()})-start),0) s FROM time_entries WHERE void=0 AND ${w}`, ...a).s / HOUR;
   const title = (e, l = 0) => e.title || WHAT[e.what][l], link = (e) => (e.task_id ? `#/task/${e.task_id}` : "#/time");
@@ -59,10 +59,10 @@ export function timeRoutes({ on, db, notes, broadcast, stage, h }){
   const byDay = (uid, a, b) => { const o = {}; for (const r of all(`SELECT day, SUM(COALESCE(end,asked,${Date.now()})-start)/3600000.0 h FROM time_entries WHERE void=0 AND user_id=? AND day BETWEEN ? AND ? GROUP BY day`, uid, a, b)) o[r.day] = r.h; for (const s of shoots(uid, a, b)) o[s.day] = (o[s.day] || 0) + s.hours; return o; };
   const team = () => all("SELECT id FROM users WHERE active=1 ORDER BY id").map((u) => u.id);
 
-  on("GET", "/api/time/live", "mgmt", () => ({ now: Date.now(), team: team().map((u) => ({ user_id: u, timer: running(u), today: hours("user_id=? AND day=?", u, local().date), last: (one("SELECT MAX(end) e FROM time_entries WHERE user_id=? AND void=0", u) || {}).e })) }));
+  on("GET", "/api/time/live", "team", () => ({ now: Date.now(), team: team().map((u) => ({ user_id: u, timer: running(u), today: hours("user_id=? AND day=?", u, local().date), last: (one("SELECT MAX(end) e FROM time_entries WHERE user_id=? AND void=0", u) || {}).e })) }));
   // one person's week, Saturday to Friday. Everyone sees their own, management sees anyone's
   on("GET", "/api/time/week/:id/:date", "staff", (c) => {
-    const u = row("users", id(c)); if (!boss(c.user) && u.id !== c.user.id) throw no();
+    const u = row("users", id(c)); if (!may(c.user, "team") && u.id !== c.user.id) throw no();
     const a = saturday(V.date(c.p.date, "التاريخ / Date")), b = addDays(a, 6);
     return { user_id: u.id, from: a, now: Date.now(), by_day: byDay(u.id, a, b), before: Object.values(byDay(u.id, addDays(a, -7), addDays(a, -1))).reduce((x, y) => x + y, 0), entries: entries("e.user_id=? AND e.day BETWEEN ? AND ?", u.id, a, b), shoots: shoots(u.id, a, b), timer: u.id === c.user.id ? running(u.id) : null, tasks: u.id === c.user.id ? mine(u.id) : [] };
   });
@@ -71,9 +71,9 @@ export function timeRoutes({ on, db, notes, broadcast, stage, h }){
   on("GET", "/api/time/mine", "staff", (c) => mine(c.user.id));
   // for a time typed by hand: also work that already moved on or finished lately
   on("GET", "/api/time/recent", "staff", (c) => all("SELECT id,title,client_id FROM tasks WHERE assignee_id=? AND deleted=0 AND (stage<4 OR done_at>=?) ORDER BY stage>1, due LIMIT 80", c.user.id, addDays(local().date, -14)).map((t) => ({ id: t.id, title: t.title, client: cname(t.client_id) })));
-  on("GET", "/api/time/team/:date", "mgmt", (c) => { const a = saturday(V.date(c.p.date, "التاريخ / Date")), b = addDays(a, 6); return { from: a, team: team().map((u) => ({ user_id: u, by_day: byDay(u, a, b), hand: one("SELECT COUNT(*) n FROM time_entries WHERE user_id=? AND void=0 AND hand=1 AND day BETWEEN ? AND ?", u, a, b).n })) }; });
+  on("GET", "/api/time/team/:date", "team", (c) => { const a = saturday(V.date(c.p.date, "التاريخ / Date")), b = addDays(a, 6); return { from: a, team: team().map((u) => ({ user_id: u, by_day: byDay(u, a, b), hand: one("SELECT COUNT(*) n FROM time_entries WHERE user_id=? AND void=0 AND hand=1 AND day BETWEEN ? AND ?", u, a, b).n })) }; });
   // the month for a spreadsheet
-  on("GET", "/api/time/sheet/:month", "mgmt", (c) => {
+  on("GET", "/api/time/sheet/:month", "team", (c) => {
     const m = V.month(c.p.month, "month"), a = `${m}-01`, b = `${m}-${String(monthDays(m)).padStart(2, "0")}`;
     return all(`${SEL} WHERE e.void=0 AND e.end IS NOT NULL AND e.day BETWEEN ? AND ? ORDER BY e.day, e.start`, a, b).map((e) => ({ user_id: e.user_id, day: e.day, start: local(new Date(e.start)).time, end: local(new Date(e.end)).time, hours: Math.round((e.end - e.start) / HOUR * 100) / 100, title: e.title, what: e.what, client: cname(e.cid), hand: e.hand, note: e.note }))
       .concat(team().flatMap((u) => shoots(u, a, b).map((s) => ({ user_id: u, day: s.day, start: s.start, end: s.end, hours: Math.round(s.hours * 100) / 100, title: s.title, what: "shoot", client: cname(s.client_id), hand: 0, note: "" })))).sort((x, y) => (x.day + x.start).localeCompare(y.day + y.start));
@@ -100,8 +100,8 @@ export function timeRoutes({ on, db, notes, broadcast, stage, h }){
   }));
   const off = (day) => { const p = local(new Date(`${day}T12:00:00Z`)).time.split(":"); return ((Number(p[0]) - 12) * 60 + Number(p[1])) * 60e3; };
   // a wrong entry is switched off with a reason, never rewritten. People can take out their own
-  on("POST", "/api/time/:id/void", "staff", (c) => tx(() => { const e = row("time_entries", id(c)); if (!boss(c.user) && e.user_id !== c.user.id) throw no(); const why = V.str(c.b.reason, "السبب / Reason", { max: 200, req: true }); if (!e.end) stop(e); update("time_entries", e.id, { void: 1, paused: 0, note: why }); log(c.user, "void", "time", e.id, why); broadcast("time"); return {}; }));
+  on("POST", "/api/time/:id/void", "staff", (c) => tx(() => { const e = row("time_entries", id(c)); if (!may(c.user, "team") && e.user_id !== c.user.id) throw no(); const why = V.str(c.b.reason, "السبب / Reason", { max: 200, req: true }); if (!e.end) stop(e); update("time_entries", e.id, { void: 1, paused: 0, note: why }); log(c.user, "void", "time", e.id, why); broadcast("time"); return {}; }));
   // what a reel or a post really takes here, from finished work
-  on("GET", "/api/time/averages", "mgmt", () => Object.fromEntries(["reel", "post", "design"].map((k) => { const l = all("SELECT SUM(e.end-e.start)/3600000.0 h FROM tasks t JOIN time_entries e ON e.task_id=t.id AND e.void=0 AND e.end IS NOT NULL WHERE t.kind=? AND t.stage=4 AND t.deleted=0 AND t.done_at>=? GROUP BY t.id", k, addDays(local().date, -92)).map((x) => x.h); return [k, { n: l.length, hours: l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length * 10) / 10 : 0 }]; })));
-  return { running, stopTask, check, entries, hours };
+  on("GET", "/api/time/averages", "prices|team|settings", () => Object.fromEntries(["reel", "post", "design"].map((k) => { const l = all("SELECT SUM(e.end-e.start)/3600000.0 h FROM tasks t JOIN time_entries e ON e.task_id=t.id AND e.void=0 AND e.end IS NOT NULL WHERE t.kind=? AND t.stage=4 AND t.deleted=0 AND t.done_at>=? GROUP BY t.id", k, addDays(local().date, -92)).map((x) => x.h); return [k, { n: l.length, hours: l.length ? Math.round(l.reduce((a, b) => a + b, 0) / l.length * 10) / 10 : 0 }]; })));
+  return { running, stopTask, stopUser, check, entries, hours };
 }

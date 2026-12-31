@@ -4,7 +4,7 @@ export const POINTS = { early: 15, ontime: 10, late: 3, shoot: 10, shout: 5, sho
 const ICONS = ["👏", "🔥", "🎯", "💡", "🤝", "🏆"];
 
 export function cheerRoutes({ on, db, notes, broadcast, T, h }){
-  const { all, one, run, insert, tx, log } = db, { id, row, person, boss, no } = h;
+  const { all, one, run, insert, tx, log } = db, { id, row, person, can, no } = h;
   // the day it was first sent for review counts, not how long the client took to answer
   const work = all.bind(null, `SELECT t.id, COALESCE(t.done_by, t.assignee_id) u, t.due, t.first_done done_at, t.revisions, ${SENT} sent FROM tasks t WHERE t.deleted=0 AND t.stage=4 AND t.first_done BETWEEN ? AND ?`);
   function tally(from, to){
@@ -40,9 +40,9 @@ export function cheerRoutes({ on, db, notes, broadcast, T, h }){
     const i = insert("shoutouts", { from_id: c.user.id, to_id: to, icon, body, day, at: iso() }), p = row("users", to); post("team", c.user.id, `${icon} @${p.name_ar} ${body}`);
     notes.notify([to], { ar: [`${icon} شكر من ${c.user.name_ar}`, body], en: [`${icon} Shoutout from ${c.user.name_en}`, body] }, "#/team"); log(c.user, "shoutout", "user", to, body); broadcast("team"); return { id: i };
   }));
-  on("DELETE", "/api/shoutouts/:id", "staff", (c) => { const s = row("shoutouts", id(c)); if (!boss(c.user) && s.from_id !== c.user.id) throw no(); run("DELETE FROM shoutouts WHERE id=?", s.id); broadcast("team"); return {}; });
+  on("DELETE", "/api/shoutouts/:id", "staff", (c) => { const s = row("shoutouts", id(c)); if (!can(c.user, "team") && s.from_id !== c.user.id) throw no(); run("DELETE FROM shoutouts WHERE id=?", s.id); broadcast("team"); return {}; });
   // the score only suggests; a person in charge decides
-  on("POST", "/api/awards", "mgmt", (c) => tx(() => {
+  on("POST", "/api/awards", "team", (c) => tx(() => {
     const m = V.month(c.b.month, "month"), u = person(c.b.user_id), note = V.str(c.b.note, "السبب / Why", { max: 300 }); if (m > local().month) throw bad("هذا الشهر لم يبدأ", "That month hasn't started");
     const old = one("SELECT user_id FROM awards WHERE month=?", m); run("INSERT INTO awards(month,user_id,note,by_id,at) VALUES(?,?,?,?,?) ON CONFLICT(month) DO UPDATE SET user_id=excluded.user_id,note=excluded.note,by_id=excluded.by_id,at=excluded.at", m, u, note, c.user.id, iso());
     const p = row("users", u); if (!old || old.user_id !== u) { post("news", c.user.id, `🏆 موظف الشهر ${m}: ${p.name_ar}${note ? `\n${note}` : ""}`); notes.notify(all("SELECT id FROM users WHERE active=1").map((x) => x.id), { ar: ["🏆 موظف الشهر", `${p.name_ar}${note ? `. ${note}` : ""}`], en: ["🏆 Employee of the month", `${p.name_en}${note ? `. ${note}` : ""}`] }, "#/team"); }

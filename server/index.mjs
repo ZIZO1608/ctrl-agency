@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { openDb } from "./db.mjs";
 import { makeAuth, deviceName } from "./auth.mjs";
+import { makeAccess } from "./access.mjs";
 import { makeMoney } from "./money.mjs";
 import { makeNotify } from "./notify.mjs";
 import { makeJobs } from "./jobs.mjs";
@@ -27,9 +28,9 @@ const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 300) * 1048576;
 export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.startsWith("https:"), send, env } = {}){
   const db = openDb(dir); fs.mkdirSync(path.join(dir, "files"), { recursive: true });
   const live = new Set(), broadcast = (topic) => { for (const l of live) l.res.write(`data: ${topic}\n\n`); };
-  const auth = makeAuth(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env });
+  const auth = makeAuth(db), access = makeAccess(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send, access }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env }); auth.trust = access.trust;
   const form = makeForm({ db, notes });
-  const routes = makeApi({ db, form, auth, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team; jobs.plan = routes.plan; jobs.late = routes.daily.lateCount; jobs.repeats = routes.daily.repeatsDue; jobs.follow = routes.follow.due;
+  const routes = makeApi({ db, form, auth, access, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team; jobs.plan = routes.plan; jobs.late = routes.daily.lateCount; jobs.repeats = routes.daily.repeatsDue; jobs.follow = routes.follow.due;
   const COOKIE = secure ? "__Host-ctrl" : "ctrl", MARK = `${COOKIE}-device`, hits = new Map();
   const setupOk = (c) => crypto.timingSafeEqual(Buffer.from(sha(String(c || "").trim())), Buffer.from(sha(setupCode)));
   const beat = setInterval(() => { for (const l of live) { if (!auth.user(l.token)) { l.res.end(); live.delete(l); } else l.res.write(": keep\n\n"); } const now = Date.now(); for (const [k, v] of hits) if (now - v.t > 60e3) hits.delete(k); }, 25000); beat.unref();
@@ -104,7 +105,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
       const b = !upload && method !== "GET" && method !== "HEAD" ? await body(req) : {};
       const user = auth.user(tk), who = { ip, device: deviceName(req.headers["user-agent"]), dev: /^[\w-]{20,60}$/.test(cookies[MARK] || "") ? cookies[MARK] : "" };
       if (user) { auth.seen(tk, user, who); if (method === "GET" && !auth.kept(tk)) res.setHeader("X-Keep", "0"); }   // "keep me signed in" was off: nothing stays on this device
-      if (r.level === "open") limit("open", 240); else { if (!user) return json(res, 401, { error: "login" }); if (user.must_change && !(p === "/api/me" && method === "PUT")) throw fail(403, "غيّر كلمة السر أولاً|Change your password first", "password"); if ((r.level === "mgmt" && user.level === "employee") || (r.level === "dev" && user.level !== "manager")) throw fail(403, "لا تملك صلاحية لهذا|You don't have access to this"); }
+      if (r.level === "open") limit("open", 240); else { if (!user) return json(res, 401, { error: "login" }); if (user.must_change && !(p === "/api/me" && method === "PUT")) throw fail(403, "غيّر كلمة السر أولاً|Change your password first", "password"); if (!access.allows(user, r.level)) throw fail(403, "لا تملك صلاحية لهذا|You don't have access to this"); }
       const cookie = (n, v, age) => res.appendHeader("Set-Cookie", `${n}=${v}; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}${age === null ? "" : `; Max-Age=${age}`}`);
       const c = { req, res, p: { ...m.groups }, q: Object.fromEntries(u.searchParams), b, user, token: tk, ip, who, setupOk, limit, // a long upload: whoever was signed out while it ran can't finish it
         save: (rel) => save(req, rel).then((n) => { if (auth.user(tk)) return n; fs.rmSync(path.join(dir, "files", rel), { force: true }); throw fail(401, "login"); }), sent: false,

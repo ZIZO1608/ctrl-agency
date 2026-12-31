@@ -1,5 +1,5 @@
 /* Ctrl K: one box that finds a client, a task or a page, and starts the common actions. */
-import { S, $, L, esc, boss, dev, get, icon, A, go, day, today, mark, face, tmark, people, STAGE, plain } from "/lib.js";
+import { S, $, L, esc, can, get, icon, A, go, day, today, mark, face, tmark, people, STAGE, plain } from "/lib.js";
 const C = { rows: [], at: 0, all: [] };
 const both = (f) => { const l = S.lang; S.lang = "ar"; const a = f(); S.lang = "en"; const b = f(); S.lang = l; return [a, b]; };
 const act = (ic, f, run) => { const [ar, en] = both(f); return { g: 0, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: S.lang === "ar" ? ar : en, k: `${ar} ${en}`, run }; };
@@ -7,14 +7,24 @@ function base(pages) {
   const go1 = (h, a, ...x) => async () => { await go(h); if (location.hash === h) await A[a](...x); };
   return [
     act("plus", () => L("مهمة جديدة", "New task"), () => A["task-new"]("")),
-    ...(boss() ? [act("clapperboard", () => L("موعد تصوير جديد", "New shoot"), () => A["shoot-new"]("")), act("file-text", () => L("ورقة تصوير اليوم", "Today's call sheet"), () => go(`#/sheet/${today()}`)), act("wallet", () => L("تسجيل دفعة", "Record payment"), go1("#/money/payments", "pay-new", "")), act("receipt", () => L("فاتورة جديدة", "New invoice"), go1("#/money/invoices", "inv-new", "")), act("users", () => L("زبون جديد", "New client"), () => A["client-new"]()), act("file-text", () => L("العقود", "Contracts"), () => go("#/money/contracts")), act("link", () => L("نسخ رابط نموذج الزبون الجديد", "Copy the new client form link"), () => A.copy(`${S.boot.url || location.origin}/start`)), act("camera", () => L("دفعات المصورين", "Photographer payments"), () => go("#/sessions/pay")), act("sun", () => L("جولة الصباح", "Morning round"), () => go("#/round")), act("wallet", () => L("اكتب مصروفاً أو دفعة بجملة", "Write an expense or a payment in one sentence"), async () => { await go("#/money/expenses"); const i = $("say"); if (i) i.focus(); }), act("list-checks", () => L("العمل المتأخر", "Late work"), () => go("#/late"))] : []),
+    ...(can("shoots") ? [act("clapperboard", () => L("موعد تصوير جديد", "New shoot"), () => A["shoot-new"](""))] : []),
+    ...(can("shoots") ? [act("file-text", () => L("ورقة تصوير اليوم", "Today's call sheet"), () => go(`#/sheet/${today()}`))] : []),
+    ...(can("money") ? [act("wallet", () => L("تسجيل دفعة", "Record payment"), go1("#/money/payments", "pay-new", ""))] : []),
+    ...(can("money") ? [act("receipt", () => L("فاتورة جديدة", "New invoice"), go1("#/money/invoices", "inv-new", ""))] : []),
+    ...(can("clients") ? [act("users", () => L("زبون جديد", "New client"), () => A["client-new"]())] : []),
+    ...(can("prices") ? [act("file-text", () => L("العقود", "Contracts"), () => go("#/money/contracts"))] : []),
+    ...(can("clients") ? [act("link", () => L("نسخ رابط نموذج الزبون الجديد", "Copy the new client form link"), () => A.copy(`${S.boot.url || location.origin}/start`))] : []),
+    ...(can("money") ? [act("camera", () => L("دفعات المصورين", "Photographer payments"), () => go("#/sessions/pay"))] : []),
+    ...(can("tasks", "clients", "money") ? [act("sun", () => L("جولة الصباح", "Morning round"), () => go("#/round"))] : []),
+    ...(can("money") ? [act("wallet", () => L("اكتب مصروفاً أو دفعة بجملة", "Write an expense or a payment in one sentence"), async () => { await go("#/money/expenses"); const i = $("say"); if (i) i.focus(); })] : []),
+    ...(can("tasks", "shoots") ? [act("list-checks", () => L("العمل المتأخر", "Late work"), () => go("#/late"))] : []),
     act("notebook-pen", () => L("ملاحظة جديدة", "New note"), () => A["note-new"]()),
     act("hand-heart", () => L("شكر زميل", "Give a shoutout"), go1("#/team", "shout")),
     act("play", () => L("ابدأ عملاً وشغّل المؤقت", "Start work with the timer"), () => A["time-new"]()), act("timer", () => L("إضافة وقت نسيته", "Add time you forgot"), go1("#/time", "time-add")),
     ...(S.boot.timer ? [S.boot.timer.paused ? act("play", () => L("متابعة العمل", "Continue working"), () => A.tgo()) : act("pause", () => L("استراحة", "Pause the timer"), () => A.tpause()), act("square", () => L("إيقاف المؤقت", "Stop the timer"), () => A.stop())] : []),
     act("compass", () => L("جولة تعريفية", "Take the tour"), () => A.tour()),
     ...both(pages)[0].map(([k, ar, ic], i) => { const en = both(pages)[1][i][1]; return { g: 1, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: L(ar, en), k: `${ar} ${en}`, run: () => go(`#/${k}`) }; }),
-    ...(boss() ? S.boot.clients.map((c) => ({ g: 2, pic: mark(c.id, c.name), t: c.name, s: c.active ? "" : L("متوقف", "Stopped"), k: `${c.name} ${c.phone || ""}`, run: () => go(`#/client/${c.id}`) })) : []),
+    ...(can("clients") ? S.boot.clients.map((c) => ({ g: 2, pic: mark(c.id, c.name), t: c.name, s: c.active ? "" : L("متوقف", "Stopped"), k: `${c.name} ${c.phone || ""}`, run: () => go(`#/client/${c.id}`) })) : []),
     ...people().map((u) => ({ g: 3, pic: face(u.id), t: u.name[S.lang], s: L("الصفحة الشخصية", "Profile"), k: `${u.name.ar} ${u.name.en}`, run: () => go(`#/person/${u.id}`) }))
   ];
 }

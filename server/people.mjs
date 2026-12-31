@@ -6,16 +6,16 @@ import { fileName } from "./notebook.mjs";
 const PHOTO = ["image/jpeg", "image/png", "image/webp"], WORK = [...PHOTO, "image/gif", "video/mp4", "video/quicktime", "video/webm", "application/pdf"];
 
 export function peopleRoutes({ on, db, broadcast, cheer, notebook, h }){
-  const { all, one, run, insert, tx } = db, { id, row, boss, nf, names, MIME } = h;
+  const { all, one, run, insert, tx } = db, { id, row, can, nf, names, MIME } = h;
   const get = (u) => one("SELECT * FROM profiles WHERE user_id=?", u) || { about: "", skills: "[]", links: "[]", show_phone: 0, photo: null, photo_v: 0 };
   const set = (u, r) => { run("INSERT OR IGNORE INTO profiles(user_id) VALUES(?)", u); run(`UPDATE profiles SET ${Object.keys(r).map((k) => k + "=?").join(",")} WHERE user_id=?`, ...Object.values(r), u); };
   const drop = (rel) => { if (rel) fs.rmSync(path.join(db.dir, "files", rel), { force: true }); };
-  const seen = (c, i = id(c)) => { const u = row("users", i); if (!u.active && !boss(c.user)) throw nf(); return u; };
+  const seen = (c, i = id(c)) => { const u = row("users", i); if (!u.active && !can(c.user, "team", "users")) throw nf(); return u; };
   const work = (u) => all("SELECT id,name,mime,size FROM files WHERE profile_id=? ORDER BY id DESC", u);
 
   on("GET", "/api/people/:id", "staff", (c) => {
     const u = seen(c), p = get(u.id), me = u.id === c.user.id, m = local().month, r = cheer.board(m).find((x) => x.user_id === u.id);
-    return { id: u.id, name: names(u), level: u.level, jobs: JSON.parse(u.jobs), me, about: p.about, skills: JSON.parse(p.skills), links: JSON.parse(p.links), photo: !!p.photo, show_phone: p.show_phone, phone: me || boss(c.user) || p.show_phone ? u.phone : "", work: work(u.id),
+    return { id: u.id, name: names(u), level: u.level, role: h.roleName(u), jobs: JSON.parse(u.jobs), me, about: p.about, skills: JSON.parse(p.skills), links: JSON.parse(p.links), photo: !!p.photo, show_phone: p.show_phone, phone: me || can(c.user, "team", "users") || p.show_phone ? u.phone : "", work: work(u.id),
       month: m, points: r ? r.points : 0, done: r ? r.done : 0, streak: r ? r.streak : 0, badges: r ? r.badges : [], awards: all("SELECT month FROM awards WHERE user_id=? ORDER BY month DESC", u.id).map((x) => x.month),
       shouts: all("SELECT id,from_id,icon,body,at FROM shoutouts WHERE to_id=? ORDER BY id DESC LIMIT 6", u.id), thanks: one("SELECT COUNT(*) n FROM shoutouts WHERE to_id=?", u.id).n, notes: notebook.visible(c.user, u.id) };
   });
@@ -36,5 +36,5 @@ export function peopleRoutes({ on, db, broadcast, cheer, notebook, h }){
     const rel = `${token(18)}.${MIME[m]}`, size = await c.save(rel);
     try { full(); const i = insert("files", { profile_id: c.user.id, name: fileName(c), mime: m, size, path: rel, user_id: c.user.id, at: iso() }); broadcast("people"); return { id: i }; } catch (e) { drop(rel); throw e; }
   });
-  return { photo: (u) => { const p = get(u); return p.photo ? p.photo_v : 0; }, file: (u, f) => { if (!row("users", f.profile_id).active && !boss(u)) throw nf(); } };
+  return { photo: (u) => { const p = get(u); return p.photo ? p.photo_v : 0; }, file: (u, f) => { if (!row("users", f.profile_id).active && !can(u, "team", "users")) throw nf(); } };
 }
