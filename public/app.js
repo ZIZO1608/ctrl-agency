@@ -4,6 +4,7 @@ import "/pick.js";
 import { find, wire } from "/cmd.js";
 import { D, door, doors, keyIn, linkIn, openLink } from "/door.js";
 import "/pages/work.js";
+import "/pages/late.js";
 import "/pages/clients.js";
 import "/pages/cal.js";
 import "/pages/money.js";
@@ -49,7 +50,7 @@ async function resub() { try { if (Notification.permission !== "granted") return
 const items = () => [["today", L("اليوم", "Today"), "sun"], ["tasks", L("المهام", "Tasks"), "square-check-big"], ["calendar", L("التقويم", "Calendar"), "calendar"], ["chat", L("المحادثات", "Chat"), "message-circle"], ["notes", L("الملاحظات", "Notes"), "notebook-pen"],
   ...(boss() ? [["clients", L("الزبائن", "Clients"), "users"]] : []), ["refs", L("الريفرنسات", "References"), "folder"], ["team", L("الفريق", "Team"), "trophy"], ...(boss() ? [["money", L("المالية", "Money"), "receipt"]] : []),
   ["reports", boss() ? L("التقارير", "Reports") : L("تقريري", "My report"), "chart-column"], ...(dev() ? [["leads", L("زبائن جدد", "Leads"), "search"]] : []), ...(boss() ? [["settings", L("الإعدادات", "Settings"), "settings"]] : [])];
-const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", note: "notes", person: "team" };
+const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", note: "notes", person: "team", late: "tasks" };
 /* the menu at the side: icons only, it opens when the mouse or the keyboard is on it. On a phone the same list slides in over the whole screen */
 const nav1 = (it, cur, c = "nav") => it.map(([k, x, i]) => `<a class="${c} ${c === "nav" && (["clients", "money", "settings"].includes(k) || (k === "refs" && !boss())) ? "gap" : ""}" href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${icon(i)}<span>${x}</span>${k === "chat" && S.boot.chat ? `<bdi class="bdg">${S.boot.chat}</bdi>` : ""}</a>`).join("");
 const here = () => { const mine = V.base === "me" || (V.base === "person" && (!V.args[0] || Number(V.args[0]) === S.boot.user.id)); return mine ? "person" : parent[V.base] || V.base; };

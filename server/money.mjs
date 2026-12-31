@@ -154,11 +154,20 @@ export function makeMoney(db){
     for (const p of db.all("SELECT holder_id,usd,currency,amount FROM payments WHERE void=0")) add(p.holder_id, p.usd, p.currency, p.amount);
     for (const e of db.all("SELECT holder_id,usd,currency,amount FROM expenses WHERE void=0")) add(e.holder_id, -e.usd, e.currency, -e.amount);
     for (const t of db.all("SELECT * FROM transfers WHERE void=0")) { add(t.from_id, -t.usd, t.currency, -t.amount); add(t.to_id, t.usd, t.currency, t.amount); }
+    // what people counted by hand: the difference was found (or missing) that day
+    for (const k of db.all("SELECT user_id, SUM(usd_now-usd_was) usd, SUM(syp_now-syp_was) syp FROM cash_checks WHERE void=0 GROUP BY user_id")) { add(k.user_id, k.usd, "USD", k.usd); add(k.user_id, 0, "SYP", k.syp); }
     // the total is what is really held, with pounds at the latest rate
     const rate = settings().syp_rate; for (const r of m.values()) if (rate) r.usd = r.USD + Math.round(r.SYP / rate);
     return [...m.values()];
   }
   /* profit counts invoices of the month as income; partner withdrawals are not a cost */
+  const heldBy = (id) => cash().find((x) => x.user_id === id) || { user_id: id, usd: 0, USD: 0, SYP: 0 };
+  // a week after the last count (or after the first money they held), it is time to count again
+  function toCount(id, day){
+    const h = heldBy(id); if (!h.USD && !h.SYP) return null;
+    const last = db.one("SELECT MAX(date) d FROM cash_checks WHERE void=0 AND user_id=?", id).d, first = last || db.one("SELECT MIN(date) d FROM (SELECT date FROM payments WHERE void=0 AND holder_id=?1 UNION ALL SELECT date FROM expenses WHERE void=0 AND holder_id=?1 UNION ALL SELECT date FROM transfers WHERE void=0 AND ?1 IN (from_id,to_id))", id).d;
+    return first && first <= addDays(day, -7) ? { usd: h.USD, syp: h.SYP, last } : null;
+  }
   function report(month){
     const like = month + "-%", s = settings();
     const inc = db.all("SELECT client_id, SUM(total) usd FROM invoices WHERE status='issued' AND COALESCE(month, substr(issued_on,1,7))=? GROUP BY client_id", month);
@@ -186,5 +195,5 @@ export function makeMoney(db){
     }).filter((x) => x.active || x.due || x.paid);
     return { month, income, costs, profit: income - costs, unpaid: team.reduce((a, x) => a + Math.max(0, x.due - x.paid), 0), received: got, draws: cats.draw || 0, cats, clients, team, cash: cash() };
   }
-  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, newRate, typeRate, packLine };
+  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, heldBy, toCount, newRate, typeRate, packLine };
 }

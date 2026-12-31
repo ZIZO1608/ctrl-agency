@@ -178,12 +178,25 @@ ALTER TABLE ratings ADD COLUMN name TEXT NOT NULL DEFAULT ''; ALTER TABLE rating
 CREATE TABLE task_items (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, text TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, done_by INTEGER REFERENCES users(id)) STRICT;
 CREATE INDEX task_items_task ON task_items(task_id);
 ALTER TABLE clients ADD COLUMN starts TEXT; ALTER TABLE clients ADD COLUMN ends TEXT;
+`,
+// task templates, counting the cash, and a private link to each client's account statement
+`CREATE TABLE templates (id INTEGER PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', steps TEXT NOT NULL DEFAULT '', days INTEGER NOT NULL DEFAULT 3, assignee_id INTEGER REFERENCES users(id)) STRICT;
+INSERT INTO templates(name,kind,title,days,steps) VALUES
+('ريل كامل','reel','ريل',3,'كتابة الفكرة وأول ثانيتين' || char(10) || 'اختيار الموسيقى' || char(10) || 'المونتاج' || char(10) || 'إضافة النصوص على الفيديو' || char(10) || 'تصميم الغلاف' || char(10) || 'كتابة نص المنشور'),
+('بوست','post','بوست',2,'كتابة العنوان' || char(10) || 'التصميم' || char(10) || 'مراجعة الأسماء والأرقام' || char(10) || 'كتابة نص المنشور'),
+('تحضير جلسة تصوير','other','تحضير جلسة التصوير',1,'تأكيد الموعد مع الزبون' || char(10) || 'تجهيز قائمة اللقطات' || char(10) || 'شحن البطاريات' || char(10) || 'تفريغ كروت الذاكرة' || char(10) || 'تجهيز الإضاءة والمايك'),
+('مطبوعات','print','مطبوعات',4,'أخذ القياس والكمية من الزبون' || char(10) || 'التصميم' || char(10) || 'موافقة الزبون على التصميم' || char(10) || 'الإرسال إلى المطبعة' || char(10) || 'الاستلام والتأكد من الجودة');
+CREATE TABLE cash_checks (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NOT NULL, usd_was INTEGER NOT NULL, usd_now INTEGER NOT NULL, syp_was INTEGER NOT NULL, syp_now INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '', void INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL) STRICT;
+CREATE INDEX cash_checks_user ON cash_checks(user_id, date);
+ALTER TABLE clients ADD COLUMN money_token TEXT;
+UPDATE clients SET money_token=lower(hex(randomblob(18)));
+CREATE UNIQUE INDEX clients_money ON clients(money_token);
 `];
 
 export const DEFAULTS = {
   agency_ar: "كنترول", agency_en: "CTRL", phone: "", email: "", address: "حلب، سوريا", instagram: "",
   hour_rate: 500, fixed_month: 0, reels_month: 30, margin: 50, syp_rate: 0, rounds: 2, valid_days: 14, due_days: 7,
-  morning: "08:30", before: 30, after: 30, off_days: [5], check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: ""
+  morning: "08:30", before: 30, after: 30, off_days: [5], check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: "", auto_plan: 1, evening: "20:00"
 };
 
 export function openDb(dir){

@@ -10,6 +10,8 @@ export const tours = () => [
     step("menu", "كل شيء من هنا", "ضع الفأرة على القائمة فتفتح مع الأسماء. العمل اليومي في الأعلى، وتحته الزبائن والفريق وباقي الأقسام.", "Everything starts here", "Move the mouse over the menu and it opens with the names. Daily work is at the top, then clients, the team and the rest.", { when: wide }),
     step("bottom", "كل شيء من هنا", "العمل اليومي في هذا الشريط، وباقي الأقسام وصفحتك تحت زر القائمة.", "Everything starts here", "Daily work is on this bar. The other sections and your own page are under Menu.", { when: phone }),
     step("next-shoot", "التصوير القادم", "متى يبدأ، ومتى ننطلق، وأين، ومن يذهب. اضغط عليه لترى اللقطات المطلوبة.", "The next shoot", "When it starts, when to leave, where it is and who is going. Open it for the shot list.", { optional: true }),
+    step("next-task", "مهمتك التالية", "أهم عمل عليك الآن. زر واحد يبدأ العمل ويشغّل المؤقت معه.", "Your next task", "The most important thing on your list. One button starts it, and the timer with it.", { optional: true }),
+    step("publish", "للنشر الآن", "ما يجب نشره اليوم، مع نصه وملفاته. اضغط تم نشره بعد أن يخرج.", "To publish", "What goes out today, with its text and files. Mark it as published once it's out.", { optional: true }),
     step("my-tasks", "مهامك أنت", "هذه المهام المطلوبة منك. افتح المهمة لترى الريفرنس والملاحظات وتبدأ العمل.", "Your own tasks", "This is the work waiting for you. Open a task for its reference and notes, and start from there."),
     step("find", "ابحث أو انتقل بسرعة", "اكتب اسم مهمة أو قسم لتصل إليه مباشرة. اختصاره على الكمبيوتر Ctrl مع K.", "Get anywhere fast", "Type a task or a section to jump to it. On a computer, the shortcut is Ctrl and K."),
     step("bell", "الإشعارات", "المهام الجديدة ومواعيد التصوير تصلك هنا. لتصلك على الموبايل أيضاً، فعّل الإشعارات من صفحة حسابي.", "Notifications", "New tasks and shoot times arrive here. To get them on your phone too, turn them on in My account.")
@@ -52,11 +54,16 @@ export const tours = () => [
     step("rate-ask", "اطلب التقييم", "زر واحد يفتح واتساب ومعه الرابط. ترى من فتحه ومن أجاب.", "Ask for a rating", "One button opens WhatsApp with the link in it. You see who opened it and who answered."),
     step("rate-sum", "أين نتحسن؟", "معدل الشهر، وترتيب من الأضعف إلى الأقوى، وتحته ما كتبه الزبائن.", "Where can we do better?", "The month's average, sorted from weakest to strongest, with what clients wrote below it.")
   ] },
+  { id: "late", path: "#/late", roles: MG, title: { ar: "العمل المتأخر", en: "Late work" }, description: { ar: "قرار واحد لكل عمل متأخر", en: "One decision for each late thing" }, steps: [
+    step("late-card", "واحدة واحدة", "انتهت، أو إلى الغد، أو لم تعد مطلوبة. اضغط زراً وتأتي التالية وحدها.", "One at a time", "Done, tomorrow, or not needed. Press a button and the next one comes by itself.", { optional: true }),
+    step("", "كل صباح سبت", "يصلك تذكير إن بقي عمل متأخر، حتى يبدأ الأسبوع نظيفاً.", "Every Saturday morning", "You get a reminder if anything is late, so the week starts clean.")
+  ] },
   { id: "money", path: "#/money/invoices", roles: MG, title: { ar: "المالية", en: "Money" }, description: { ar: "الفواتير والدفعات والأسعار", en: "Invoices, payments and prices" }, steps: [
     step("tab-invoices", "الفواتير", "كل شهر تظهر فواتير الباقات كمسودات. راجعها ثم اضغط إصدار. بعد الإصدار تُلغى الفاتورة ولا تُعدّل.", "Invoices", "Package invoices appear as drafts each month. Check them, then press Issue. After that an invoice can be cancelled but not edited."),
     step("tab-payments", "الدفعات", "سجّل الدفعة بالدولار أو بالليرة مع سعر اليوم، ثم أعطِ الزبون سند قبض.", "Payments", "Record a payment in dollars, or in pounds with that day's rate, then give the client a receipt.", { path: "#/money/payments" }),
-    step("tab-proposals", "عروض الأسعار", "عرض مرتب للزبون الجديد، يصبح فاتورة بعد القبول.", "Proposals", "A tidy offer for a new client. Once accepted, it becomes an invoice.", { path: "#/money/proposals" }),
-    step("tab-expenses", "المصاريف والصندوق", "سجّل ما دفعته، واعرف كم يحمل كل واحد من مال الوكالة.", "Expenses and cash", "Record what you spent, and see how much of the agency's money each person holds.", { path: "#/money/expenses" }),
+    step("tab-proposals", "العروض والأسعار", "هنا العروض وحاسبات الأسعار. عرض مرتب للزبون الجديد، يصبح فاتورة بعد القبول.", "Proposals and prices", "Proposals and the price calculators are here. A tidy offer for a new client. Once accepted, it becomes an invoice.", { path: "#/money/proposals" }),
+    step("tab-expenses", "الصندوق والمصاريف", "سجّل ما دفعته، واعرف كم يحمل كل واحد من مال الوكالة.", "Cash and expenses", "Record what you spent, and see how much of the agency's money each person holds.", { path: "#/money/expenses" }),
+    step("cash-count", "جرد كل أسبوع", "عُدّ ما معك وقارنه بالنظام. إن اختلف فاكتب المبلغ الحقيقي ويُسجّل الفرق.", "Count once a week", "Count what you hold and compare. If it's different, write the real amount and the difference is recorded.", { path: "#/money/expenses" }),
     step("tab-calc", "بكم نبيع الريل؟", "اكتب ساعات التصوير والمونتاج فتظهر التكلفة والربح والسعر، ثم حوّلها إلى عرض.", "What should a reel cost?", "Enter the shooting and editing hours to see the cost, profit and price, then turn it into a proposal.", { path: "#/money/calc" })
   ] },
   { id: "team", path: "#/team", title: { ar: "الفريق", en: "Team" }, description: { ar: "الترتيب والشكر", en: "The leaderboard and shoutouts" }, steps: [

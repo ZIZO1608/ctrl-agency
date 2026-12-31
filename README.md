@@ -47,6 +47,13 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 - **Clients, Ratings**: one button sends a link with one question at a time. The system also reminds management to ask during the first days of a month.
 - The client's page is `/c/<their key>`, with `/calendar` and `/rate`. It never shows prices or the team's notes.
 
+## What it does by itself
+
+- **Every morning**: each person gets the day's shoots and tasks. **The evening before**, whoever shoots tomorrow gets the time and place. Both times are in Settings.
+- **Saturday morning**: management is told how much is late (`#/late` goes through it one card at a time), and whoever holds cash is asked to count it. A count corrects the balance; it never changes profit.
+- **The 1st**: package invoices as drafts. **The 25th**: next month's plan for every client with a package, ready to approve. The plan can be turned off in Settings.
+- A client's account statement has its own private link (`/d/<key>`). "Change the link" on the client's page also changes this one.
+
 ## Accounts and signing in
 
 - Management invites people under Settings, Accounts. The system makes a one-time link (7 days) to send on WhatsApp; the person opens it and chooses a password nobody else sees. **New password** makes the same kind of link (24 hours) and signs the account out everywhere.

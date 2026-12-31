@@ -1,0 +1,40 @@
+/* The everyday helpers: late work in one place, what goes out today, task templates, and counting the cash once a week. */
+import { V, bad, fail, iso, local, addDays } from "./util.mjs";
+import { WORK } from "./calendar.mjs";
+
+export function dailyRoutes({ on, db, money, broadcast, h }){
+  const { all, one, insert, update, tx, log } = db, { id, row, boss, no, tasks, shootsOut, stepLines, person, KINDS } = h;
+
+  /* ---- late work: shoots nobody answered about, then tasks past their day ---- */
+  const lateShoots = () => { const t = local(); return all("SELECT * FROM shoots WHERE status='planned' AND (date<?1 OR (date=?1 AND end<=?2)) ORDER BY date,start LIMIT 200", t.date, t.time); };
+  on("GET", "/api/late", "mgmt", () => ({ shoots: shootsOut(lateShoots()), tasks: tasks("t.stage<4 AND t.due<?", local().date) }));
+
+  /* ---- going out: whoever runs the accounts sees what to publish today, and what was missed in the last 3 days ---- */
+  const social = (u) => JSON.parse(u.jobs).includes("social"), from = () => addDays(local().date, -3);
+  const publish = () => all(`SELECT p.id,p.client_id,c.name client,p.kind,p.title,p.date,p.time,p.task_id,COALESCE(NULLIF(t.caption,''),p.caption) caption,COALESCE(t.work_url,'') work_url,COALESCE(t.stage=4,0) ready FROM plan_items p JOIN clients c ON c.id=p.client_id LEFT JOIN tasks t ON t.id=p.task_id AND t.deleted=0
+    WHERE c.active=1 AND p.published_at IS NULL AND p.kind IN (${WORK.map((k) => `'${k}'`).join(",")}) AND p.date BETWEEN ? AND ? ORDER BY p.date,COALESCE(p.time,'99'),p.id`, from(), local().date)
+    .map((p) => ({ ...p, files: p.ready ? all("SELECT id,name,mime FROM files WHERE task_id=? ORDER BY id", p.task_id) : [] }));
+  const mayPublish = (u, p) => { if (!boss(u) && !(social(u) && p.date <= local().date && p.date >= from())) throw no(); };
+  const mayOpen = (u, taskId) => social(u) && !!one("SELECT 1 FROM plan_items p JOIN tasks t ON t.id=p.task_id WHERE t.id=? AND t.stage=4 AND t.deleted=0 AND p.date BETWEEN ? AND ?", taskId, from(), local().date);
+
+  /* ---- task templates ---- */
+  const tplIn = (b) => ({ name: V.str(b.name, "اسم القالب / Template name", { max: 80, req: true }), kind: V.one(b.kind, KINDS, "النوع / Type", "other"), title: V.str(b.title, "العنوان / Title", { max: 160 }), notes: V.str(b.notes, "ملاحظات / Notes", { max: 4000 }), steps: b.steps ? stepLines(b.steps).join("\n") : "", days: V.int(b.days, "أيام العمل / Days", { max: 60, req: false, def: 3 }), assignee_id: person(b.assignee_id, "المسؤول / Assigned to", { req: false, active: true }) });
+  const templates = () => all("SELECT id,name,kind,title,notes,steps,days,assignee_id FROM templates ORDER BY id");
+  on("POST", "/api/templates", "mgmt", (c) => { const r = tplIn(c.b); if (one("SELECT COUNT(*) n FROM templates").n >= 40) throw bad("40 قالباً كحد أقصى", "40 templates at most"); const i = insert("templates", r); log(c.user, "create", "template", i, r.name); broadcast("settings"); return { id: i }; });
+  on("PUT", "/api/templates/:id", "mgmt", (c) => { const t = row("templates", id(c)), b = { ...c.b }; if (Number(b.assignee_id) === t.assignee_id) delete b.assignee_id; const r = tplIn(b); if (!("assignee_id" in b)) delete r.assignee_id; update("templates", t.id, r); log(c.user, "edit", "template", t.id, r.name); broadcast("settings"); return {}; });
+  on("DELETE", "/api/templates/:id", "mgmt", (c) => { const t = row("templates", id(c)); db.run("DELETE FROM templates WHERE id=?", t.id); log(c.user, "delete", "template", t.id, t.name); broadcast("settings"); return {}; });
+
+  /* ---- counting the cash: each person confirms what they really hold; the difference is recorded, never counted as profit or loss ---- */
+  const amt = (v, n) => V.cents(v, n, { min: -1e11, max: 1e11 });
+  on("POST", "/api/cash/check", "mgmt", (c) => tx(() => {
+    const u = c.user, b = c.b, has = money.heldBy(u.id), now = { USD: amt(b.usd, "دولار / Dollars"), SYP: amt(b.syp, "ليرة / Pounds") };
+    if (amt(b.was_usd, "was") !== has.USD || amt(b.was_syp, "was") !== has.SYP) throw fail(409, "تغيّر الرصيد قبل قليل. راجع المبلغ ثم أكّد.|The balance just changed. Check the amount, then confirm.");
+    const i = insert("cash_checks", { user_id: u.id, date: local().date, usd_was: has.USD, usd_now: now.USD, syp_was: has.SYP, syp_now: now.SYP, note: V.str(b.note, "ملاحظة / Note", { max: 300 }), at: iso() });
+    log(u, "count", "cash", i, `USD ${(now.USD - has.USD) / 100}, SYP ${(now.SYP - has.SYP) / 100}`); broadcast("money"); return { id: i, usd: now.USD - has.USD, syp: now.SYP - has.SYP };
+  }));
+  // only the last count of a person can be taken back, the ones before it are what it was built on
+  on("POST", "/api/cash/check/:id/void", "mgmt", (c) => { const x = row("cash_checks", id(c)); if (x.void || one("SELECT 1 FROM cash_checks WHERE user_id=? AND void=0 AND id>?", x.user_id, x.id)) throw bad("يمكن التراجع عن آخر جرد فقط", "Only the latest count can be undone"); update("cash_checks", x.id, { void: 1 }); log(c.user, "void", "cash", x.id); broadcast("money"); return {}; });
+  const checks = (m) => all("SELECT k.*, NOT EXISTS (SELECT 1 FROM cash_checks n WHERE n.user_id=k.user_id AND n.void=0 AND n.id>k.id) last FROM cash_checks k WHERE void=0 AND substr(date,1,7)=? ORDER BY id DESC", m);
+
+  return { social, publish, mayPublish, mayOpen, templates, checks, lateCount: () => lateShoots().length + one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND due<?", local().date).n };
+}

@@ -47,7 +47,7 @@ export function calendarRoutes({ on, db, notes, broadcast, render, print, h }){
     broadcast("plan"); return {};
   }));
   on("DELETE", "/api/plan/items/:id", "mgmt", (c) => { run("DELETE FROM plan_items WHERE id=?", row("plan_items", id(c)).id); broadcast("plan"); return {}; });
-  on("POST", "/api/plan/items/:id/published", "mgmt", (c) => { const p = row("plan_items", id(c)); update("plan_items", p.id, c.b.off ? { published_at: null, post_url: "" } : { published_at: p.published_at || iso(), post_url: V.url(c.b.url, "رابط المنشور / Post link") }); log(c.user, c.b.off ? "unpublish" : "publish", "plan", p.id, p.title); broadcast("plan"); return {}; });
+  on("POST", "/api/plan/items/:id/published", "staff", (c) => { const p = row("plan_items", id(c)); h.mayPublish(c.user, p); update("plan_items", p.id, c.b.off ? { published_at: null, post_url: "" } : { published_at: p.published_at || iso(), post_url: V.url(c.b.url, "رابط المنشور / Post link") }); log(c.user, c.b.off ? "unpublish" : "publish", "plan", p.id, p.title); broadcast("plan"); return {}; });
 
   /* ---- a picture or a PDF of the month, made on the server so it looks the same everywhere ---- */
   const file = async (c, x, m, open) => {

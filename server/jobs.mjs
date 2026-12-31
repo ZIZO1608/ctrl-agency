@@ -1,7 +1,7 @@
 /* Runs once a minute on the agency's clock. Each reminder has a key, so it goes out once even after a restart. */
 import fs from "node:fs";
 import path from "node:path";
-import { local, addDays, addMonths, mins, iso } from "./util.mjs";
+import { local, addDays, addMonths, mins, iso, weekday } from "./util.mjs";
 
 export function makeJobs(db, { notify, mgmt }, money, broadcast){
   // marked and sent together: if the work fails, the mark is undone and it is tried again on the next round
@@ -31,11 +31,23 @@ export function makeJobs(db, { notify, mgmt }, money, broadcast){
       if (m >= a - s.before && m < a) once(`before:${x.id}:${x.date}:${x.leave_at || x.start}`, () => notify(crew(x.id), { ar: [`تصوير ${x.client} الساعة ${x.start}`, [x.leave_at && `الانطلاق ${x.leave_at}`, x.place].filter(Boolean).join("، ")], en: [`${x.client} shoot at ${x.start}`, [x.leave_at && `Leave at ${x.leave_at}`, x.place].filter(Boolean).join(", ")] }, `#/shoot/${x.id}`, `shoot${x.id}`));
       if (m >= b + s.after) once(`after:${x.id}:${x.date}:${x.end}`, () => notify(crew(x.id), { ar: [`هل تم تصوير ${x.client}؟`, "افتح وأجب بنعم أو تأجّل"], en: [`Did the ${x.client} shoot happen?`, "Open and answer yes or postponed"] }, `#/shoot/${x.id}`, `shoot${x.id}`));
     }
+    // Saturday opens the week: what is late, and who should count the cash they hold
+    if (weekday(t.date) === 6 && m >= open && m < open + 180) {
+      once(`week:${t.date}`, () => { const n = api.late ? api.late() : 0; if (n) notify(mgmt(), { ar: ["نظّفوا المتأخر قبل بداية الأسبوع", `${n} بانتظار قرار: تم، تأجيل، أو لم يعد مطلوباً`], en: ["Clear what is late before the week starts", `${n} to decide: done, later, or not needed`] }, "#/late", "late"); });
+      for (const u of mgmt()) once(`cash:${t.date}:${u}`, () => { if (money.toCount(u, t.date)) notify([u], { ar: ["جرد الصندوق", "تأكد أن المبلغ عندك مطابق للنظام"], en: ["Count the cash", "Check that what you hold matches the system"] }, "#/today", "cash"); });
+    }
+    // the evening before: who shoots tomorrow, when and where
+    const eve = s.evening ? mins(s.evening) : -1, tom = addDays(t.date, 1);
+    if (eve >= 0 && m >= eve && m < eve + 120) for (const u of db.all("SELECT DISTINCT k.user_id id FROM shoot_crew k JOIN shoots s ON s.id=k.shoot_id JOIN users u ON u.id=k.user_id WHERE u.active=1 AND s.status='planned' AND s.date=?", tom)) once(`eve:${tom}:${u.id}`, () => {
+      const l = db.all("SELECT s.id,s.start,s.leave_at,s.place,c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, tom), text = (go) => l.map((x) => [`${x.start} ${x.client}`, x.place, x.leave_at && `${go} ${x.leave_at}`].filter(Boolean).join("، ")).join("\n");
+      notify([u.id], { ar: ["تصوير الغد", text("الانطلاق")], en: ["Tomorrow's shoots", text("leave at").replaceAll("،", ",")] }, l.length === 1 ? `#/shoot/${l[0].id}` : "#/calendar", "eve");
+    });
     if (m >= open) {
       // a shoot that ended too late for "after" on its own day is asked about the next morning
       for (const x of db.all("SELECT s.*, c.name client FROM shoots s JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date<? AND s.date>=?", t.date, addDays(t.date, -7))) if (!db.one("SELECT 1 FROM sent_reminders WHERE key=?", `after:${x.id}:${x.date}:${x.end}`)) once(`after:${x.id}:${x.date}:${x.end}`, () => notify(crew(x.id), { ar: [`هل تم تصوير ${x.client}؟`, x.date], en: [`Did the ${x.client} shoot happen?`, x.date] }, `#/shoot/${x.id}`));
       once(`invoices:${t.month}`, () => { const n = money.monthly(t.month); if (n) notify(mgmt(), { ar: ["فواتير الشهر جاهزة للموافقة", `${n} مسودة`], en: ["This month's invoices are ready to approve", `${n} drafts`] }, "#/money/invoices"); });
-      if (Number(t.date.slice(8)) >= 25) once(`plan:${addMonths(t.month, 1)}`, () => { if (!db.one("SELECT 1 FROM plan_items WHERE month=?", addMonths(t.month, 1))) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["حان وقت خطة الشهر القادم", "أنشئ المسودة من التقويم"], en: ["Time to plan next month", "Make the draft from the calendar"] }, "#/plan"); });
+      // from the 25th next month's plan makes itself, ready for management to read and approve
+      if (Number(t.date.slice(8)) >= 25) once(`plan:${addMonths(t.month, 1)}`, () => { if (s.auto_plan && api.plan) { if (db.one("SELECT 1 FROM clients WHERE active=1 AND posts+reels>0")) try { api.plan(null, addMonths(t.month, 1)); } catch (e) { if (!e.status) throw e; } return; } if (!db.one("SELECT 1 FROM plan_items WHERE month=?", addMonths(t.month, 1))) notify(db.all("SELECT id FROM users WHERE active=1 AND level='manager'").map((x) => x.id), { ar: ["حان وقت خطة الشهر القادم", "أنشئ المسودة من التقويم"], en: ["Time to plan next month", "Make the draft from the calendar"] }, "#/plan"); });
       if (Number(t.date.slice(8)) <= 7) once(`award:${addMonths(t.month, -1)}`, () => { const m = addMonths(t.month, -1); if (!db.one("SELECT 1 FROM awards WHERE month=?", m) && db.one("SELECT 1 FROM tasks WHERE stage=4 AND substr(first_done,1,7)=?", m)) notify(mgmt(), { ar: ["اختاروا موظف الشهر", m], en: ["Choose the employee of the month", m] }, `#/team/${m}`); });
       if (Number(t.date.slice(8)) <= 3) once(`rate:${addMonths(t.month, -1)}`, () => { if (db.one("SELECT 1 FROM clients WHERE active=1")) notify(mgmt(), { ar: ["اسألوا الزبائن عن رأيهم", "أرسلوا رابط التقييم عن الشهر الماضي"], en: ["Ask your clients for a rating", "Send the rating link for last month"] }, "#/ratings"); });
       for (const [n, from] of [[14, 4], [3, 0]]) for (const x of db.all("SELECT id,name,ends FROM clients WHERE active=1 AND ends BETWEEN ? AND ?", addDays(t.date, from), addDays(t.date, n))) once(`ends:${x.id}:${x.ends}:${n}`, () => notify(mgmt(), { ar: [`اتفاق ${x.name} ينتهي بتاريخ ${x.ends}`, "حان وقت الحديث عن التجديد"], en: [`${x.name}'s agreement ends on ${x.ends}`, "Time to talk about renewing"] }, `#/client/${x.id}`));

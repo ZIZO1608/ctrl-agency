@@ -7,7 +7,7 @@ function base(pages) {
   const go1 = (h, a, ...x) => async () => { await go(h); if (location.hash === h) await A[a](...x); };
   return [
     act("plus", () => L("مهمة جديدة", "New task"), () => A["task-new"]("")),
-    ...(boss() ? [act("clapperboard", () => L("موعد تصوير جديد", "New shoot"), () => A["shoot-new"]("")), act("wallet", () => L("تسجيل دفعة", "Record payment"), go1("#/money/payments", "pay-new", "")), act("receipt", () => L("فاتورة جديدة", "New invoice"), go1("#/money/invoices", "inv-new", "")), act("users", () => L("زبون جديد", "New client"), () => A["client-new"]())] : []),
+    ...(boss() ? [act("clapperboard", () => L("موعد تصوير جديد", "New shoot"), () => A["shoot-new"]("")), act("wallet", () => L("تسجيل دفعة", "Record payment"), go1("#/money/payments", "pay-new", "")), act("receipt", () => L("فاتورة جديدة", "New invoice"), go1("#/money/invoices", "inv-new", "")), act("users", () => L("زبون جديد", "New client"), () => A["client-new"]()), act("list-checks", () => L("العمل المتأخر", "Late work"), () => go("#/late"))] : []),
     act("notebook-pen", () => L("ملاحظة جديدة", "New note"), () => A["note-new"]()),
     act("hand-heart", () => L("شكر زميل", "Give a shoutout"), go1("#/team", "shout")),
     ...(S.boot.timer ? [act("square", () => L("إيقاف المؤقت", "Stop the timer"), () => A.stop())] : []),

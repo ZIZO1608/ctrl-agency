@@ -68,7 +68,7 @@ export const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-d
 export const stamp = (t) => { const d = new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Damascus" }); return `${d === today() ? "" : day(d) + " "}<bdi>${clock(t)}</bdi>`; };
 export const usd = (c) => (c < 0 ? "-$" : "$") + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 export const m$ = (c) => `<bdi>${usd(c)}</bdi>`;
-export const cash = (cur, a) => `<bdi>${cur === "USD" ? usd(a) : (a / 100).toLocaleString("en-US")}</bdi>${cur === "USD" ? "" : " " + L("ل.س", "SYP")}`;
+export const cash = (cur, a) => `<bdi dir="ltr">${cur === "USD" ? usd(a) : (a / 100).toLocaleString("en-US")}</bdi>${cur === "USD" ? "" : " " + L("ل.س", "SYP")}`;
 export const hrs = (h) => { const m = Math.round(h * 60); return `<bdi dir="ltr">${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}</bdi>`; };
 
 /* ---- names ---- */
@@ -77,6 +77,8 @@ export const STAGE = () => [L("ريفرنس", "Reference"), L("قيد العمل
 export const JOB = () => ({ photographer: L("تصوير", "Photography"), editor: L("مونتاج", "Editing"), designer: L("تصميم", "Design"), social: L("سوشال ميديا", "Social media") });
 export const user = (i) => { const u = S.boot.users.find((x) => x.id === i); return u ? u.name[S.lang] : ""; };
 export const clientOf = (i) => S.boot.clients.find((x) => x.id === i);
+/* n days from today, moved off the agency's days off (only management has the list) */
+export const workday = (n) => { const off = (S.boot.settings && S.boot.settings.off_days) || [5]; let d = addDays(today(), n); for (let k = 0; k < 7 && off.includes(wd(d)); k++) d = addDays(d, 1); return d; };
 export const people = () => S.boot.users.filter((u) => u.active);
 
 /* ---- faces: every client keeps one colour and letter on all screens, every person a round one ---- */
