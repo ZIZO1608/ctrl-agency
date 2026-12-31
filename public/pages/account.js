@@ -74,7 +74,7 @@ const ACT = () => ({ create: L("أُضيف", "Added"), edit: L("تعديل ال�
 const moves = (s) => { const t = String(s).split(" "), k = SW(), add = t.filter((x) => x[0] === "+" && k[x.slice(1)]).map((x) => x.slice(1)), cut = t.filter((x) => x[0] === "-" && k[x.slice(1)]).map((x) => x.slice(1)), w = t.filter((x) => !/^[+-][a-z]+$/.test(x)).join(" "), r = AC.d && AC.d.roles.find((x) => x.name.en === w); return [esc(r ? r.name[S.lang] : LV()[w] || w), add.length && `${L("زادت:", "added:")} ${short(add)}`, cut.length && `${L("نقصت:", "taken:")} ${short(cut)}`].filter(Boolean).join(L("، ", ", ")); };
 export const ready1 = () => { const f = $("view").querySelector("form[data-f=access]"); if (f) I.ac(f.elements.role[0]); };
 I.ac = (el, e) => {
-  if (e && e.type !== "change") return; const f = el.form, v = f.elements.role.value, b = baseOf(v), man = v === "manager";
+  const f = el.form, v = f.elements.role.value, b = baseOf(v), man = v === "manager";
   if (e && el.name === "role") for (const k of Object.keys(SW())) f.elements[k].checked = b.includes(k);
   if (e) tie(f, el);
   const l = picked(f), was = Object.keys(SW()).filter((k) => AC.u.can.includes(k)), add = l.filter((k) => !was.includes(k)), cut = was.filter((k) => !l.includes(k)), moved = v !== AC.was || add.length || cut.length;
