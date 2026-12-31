@@ -108,11 +108,11 @@ export function makeMoney(db){
     const x = e && t ? (e.date > t.date || (e.date === t.date && e.at > t.at) ? e : t) : e || t; db.setKv("syp_rate", x ? x.rate : 0);
   }
   function typeRate(rate){ db.setKv("syp_typed", { rate, date: local().date, at: iso() }); db.setKv("syp_rate", rate); }
-  function pay(u, { client_id, invoice_id, holder_id, date, note, ...m }){
+  function pay(u, { client_id, invoice_id, holder_id, date, note, via, ...m }){
     return db.tx(() => {
       const c = inUsd(m), inv = invoice_id ? invoice(invoice_id) : null;
       if (inv && (inv.status !== "issued" || inv.client_id !== client_id)) throw bad("هذه الفاتورة لا تقبل دفعات", "This invoice can't take payments");
-      const id = db.insert("payments", { number: number("REC"), client_id, ...c, holder_id, date, note, token: token(18), created_by: u.id, created_at: iso() });
+      const id = db.insert("payments", { number: number("REC"), client_id, ...c, via: viaOf(via), holder_id, date, note, token: token(18), created_by: u.id, created_at: iso() });
       if (inv) { const x = Math.min(c.usd, openOf(inv)); if (x > 0) db.insert("allocations", { payment_id: id, invoice_id: inv.id, usd: x }); }
       useCredit(client_id);
       if (c.currency === "SYP") newRate();
@@ -151,23 +151,26 @@ export function makeMoney(db){
     }
     return n;
   }
+  // the place of the money; older screens don't send it, and that is cash
+  const viaOf = (v) => V.one(v, ["cash", "sham"], "مكان المبلغ / Where the money is", "cash");
+  /* what each person holds: USD and SYP in the hand, sham_usd and sham_syp in their Sham Cash, and usd for all of it */
   function cash(){
-    const m = new Map(), add = (id, usd, cur, amt) => { const r = m.get(id) || { user_id: id, usd: 0, USD: 0, SYP: 0 }; r.usd += usd; r[cur] += amt; m.set(id, r); };
-    for (const p of db.all("SELECT holder_id,usd,currency,amount FROM payments WHERE void=0")) add(p.holder_id, p.usd, p.currency, p.amount);
-    for (const e of db.all("SELECT holder_id,usd,currency,amount FROM expenses WHERE void=0")) add(e.holder_id, -e.usd, e.currency, -e.amount);
-    for (const t of db.all("SELECT * FROM transfers WHERE void=0")) { add(t.from_id, -t.usd, t.currency, -t.amount); add(t.to_id, t.usd, t.currency, t.amount); }
+    const m = new Map(), add = (id, usd, via, cur, amt) => { const r = m.get(id) || { user_id: id, usd: 0, USD: 0, SYP: 0, sham_usd: 0, sham_syp: 0 }; r.usd += usd; r[via === "sham" ? `sham_${cur.toLowerCase()}` : cur] += amt; m.set(id, r); };
+    for (const p of db.all("SELECT holder_id,usd,via,currency,amount FROM payments WHERE void=0")) add(p.holder_id, p.usd, p.via, p.currency, p.amount);
+    for (const e of db.all("SELECT holder_id,usd,via,currency,amount FROM expenses WHERE void=0")) add(e.holder_id, -e.usd, e.via, e.currency, -e.amount);
+    for (const t of db.all("SELECT * FROM transfers WHERE void=0")) { add(t.from_id, -t.usd, t.via, t.currency, -t.amount); add(t.to_id, t.usd, t.via_to, t.currency, t.amount); }
     // what people counted by hand: the difference was found (or missing) that day
-    for (const k of db.all("SELECT user_id, SUM(usd_now-usd_was) usd, SUM(syp_now-syp_was) syp FROM cash_checks WHERE void=0 GROUP BY user_id")) { add(k.user_id, k.usd, "USD", k.usd); add(k.user_id, 0, "SYP", k.syp); }
+    for (const k of db.all("SELECT user_id, via, SUM(usd_now-usd_was) usd, SUM(syp_now-syp_was) syp FROM cash_checks WHERE void=0 GROUP BY user_id, via")) { add(k.user_id, k.usd, k.via, "USD", k.usd); add(k.user_id, 0, k.via, "SYP", k.syp); }
     // the total is what is really held, with pounds at the latest rate
-    const rate = settings().syp_rate; for (const r of m.values()) if (rate) r.usd = r.USD + Math.round(r.SYP / rate);
+    const rate = settings().syp_rate; for (const r of m.values()) if (rate) r.usd = r.USD + r.sham_usd + Math.round((r.SYP + r.sham_syp) / rate);
     return [...m.values()];
   }
   /* profit counts invoices of the month as income; partner withdrawals are not a cost */
-  const heldBy = (id) => cash().find((x) => x.user_id === id) || { user_id: id, usd: 0, USD: 0, SYP: 0 };
+  const heldBy = (id) => cash().find((x) => x.user_id === id) || { user_id: id, usd: 0, USD: 0, SYP: 0, sham_usd: 0, sham_syp: 0 };
   // a week after the last count (or after the first money they held), it is time to count again
   function toCount(id, day){
     const h = heldBy(id); if (!h.USD && !h.SYP) return null;
-    const last = db.one("SELECT MAX(date) d FROM cash_checks WHERE void=0 AND user_id=?", id).d, first = last || db.one("SELECT MIN(date) d FROM (SELECT date FROM payments WHERE void=0 AND holder_id=?1 UNION ALL SELECT date FROM expenses WHERE void=0 AND holder_id=?1 UNION ALL SELECT date FROM transfers WHERE void=0 AND ?1 IN (from_id,to_id))", id).d;
+    const last = db.one("SELECT MAX(date) d FROM cash_checks WHERE void=0 AND via='cash' AND user_id=?", id).d, first = last || db.one("SELECT MIN(date) d FROM (SELECT date FROM payments WHERE void=0 AND holder_id=?1 UNION ALL SELECT date FROM expenses WHERE void=0 AND holder_id=?1 UNION ALL SELECT date FROM transfers WHERE void=0 AND ?1 IN (from_id,to_id))", id).d;
     return first && first <= addDays(day, -7) ? { usd: h.USD, syp: h.SYP, last } : null;
   }
   function report(month){
@@ -193,5 +196,5 @@ export function makeMoney(db){
     }).filter((x) => x.active || x.due || x.paid), outside = wages.outside(month);
     return { month, income, costs, profit: income - costs, unpaid: [...team, ...outside].reduce((a, x) => a + Math.max(0, x.due - x.paid), 0), received: got, draws: cats.draw || 0, cats, clients, team, outside, cash: cash() };
   }
-  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, heldBy, toCount, newRate, typeRate, packLine, wages };
+  return { lines, totalOf, saveInvoice, issue, voidInvoice, dropDraft, pay, voidPayment, balance, statement, invoices, invoice, openOf, inUsd, monthly, report, number, chargeLines, correct, cash, viaOf, heldBy, toCount, newRate, typeRate, packLine, wages };
 }

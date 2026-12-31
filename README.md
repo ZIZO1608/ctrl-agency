@@ -21,7 +21,7 @@ npm test
 |---|---|---|
 | `SETUP_CODE` | yes | A long secret you choose. It's asked once, when the first account is made. |
 | `PUBLIC_URL` | yes | The full address, for example `https://system.example.com` |
-| `OPENROUTER_API_KEY` | for AI | Lead messages, post ideas, voice to task |
+| `OPENROUTER_API_KEY` | for AI | Lead messages, captions and content ideas, voice to task |
 | `OPENROUTER_MODELS`, `OPENROUTER_AUDIO_MODELS` | no | Model names, separated by commas |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | for email | Sending email to leads |
 | `MAX_UPLOAD_MB` | no | Largest file, 300 by default |
@@ -52,6 +52,9 @@ The page is at `/questions`. Anyone can answer it, without an account and even w
 - **Every morning**: each person gets the day's shoots and tasks. **The evening before**, whoever shoots tomorrow gets the time and place. Both times are in Settings.
 - **Saturday morning**: management is told how much is late (`#/late` goes through it one card at a time), and whoever holds cash is asked to count it. A count corrects the balance; it never changes profit.
 - **The 1st**: package invoices as drafts. **The 25th**: next month's plan for every client with a package, ready to approve. The plan can be turned off in Settings.
+- **Sham Cash**: every payment, expense and handover says where the money is (`via`: `cash` or `sham`), and each person has a balance for both. Taking money out is a handover to yourself.
+- **Next month** (`#/money/ahead`): packages and extras, minus monthly expenses, salaries and the average of the last three full months (`server/ahead.mjs`). No AI.
+- **Writing helper** (`#/helper`, `server/writer.mjs`): captions and ideas in Syrian Arabic. Needs `OPENROUTER_API_KEY`; nothing is saved until a person picks it.
 - **Morning round** (`#/round`): late work, each client with one next step, money, the team, then your own day. The next step comes from fixed rules in `server/round.mjs`, worst first. What is finished is remembered per person until midnight.
 - **On hold**: a task that waits for someone outside gets a reason and is not counted as late. Going back to it gives back the days it waited.
 - **Money in one sentence** (Money, Cash): `public/say.js` reads the amount, currency, direction, kind and names with fixed words and opens the form to check. Nothing is saved before that.

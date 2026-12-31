@@ -27,14 +27,14 @@ export function dailyRoutes({ on, db, money, broadcast, h }){
   /* ---- counting the cash: each person confirms what they really hold; the difference is recorded, never counted as profit or loss ---- */
   const amt = (v, n) => V.cents(v, n, { min: -1e11, max: 1e11 });
   on("POST", "/api/cash/check", "mgmt", (c) => tx(() => {
-    const u = c.user, b = c.b, has = money.heldBy(u.id), now = { USD: amt(b.usd, "دولار / Dollars"), SYP: amt(b.syp, "ليرة / Pounds") };
+    const u = c.user, b = c.b, via = money.viaOf(b.via), all1 = money.heldBy(u.id), has = via === "sham" ? { USD: all1.sham_usd, SYP: all1.sham_syp } : all1, now = { USD: amt(b.usd, "دولار / Dollars"), SYP: amt(b.syp, "ليرة / Pounds") };
     if (amt(b.was_usd, "was") !== has.USD || amt(b.was_syp, "was") !== has.SYP) throw fail(409, "تغيّر الرصيد قبل قليل. راجع المبلغ ثم أكّد.|The balance just changed. Check the amount, then confirm.");
-    const i = insert("cash_checks", { user_id: u.id, date: local().date, usd_was: has.USD, usd_now: now.USD, syp_was: has.SYP, syp_now: now.SYP, note: V.str(b.note, "ملاحظة / Note", { max: 300 }), at: iso() });
-    log(u, "count", "cash", i, `USD ${(now.USD - has.USD) / 100}, SYP ${(now.SYP - has.SYP) / 100}`); broadcast("money"); return { id: i, usd: now.USD - has.USD, syp: now.SYP - has.SYP };
+    const i = insert("cash_checks", { user_id: u.id, via, date: local().date, usd_was: has.USD, usd_now: now.USD, syp_was: has.SYP, syp_now: now.SYP, note: V.str(b.note, "ملاحظة / Note", { max: 300 }), at: iso() });
+    log(u, "count", "cash", i, `${via === "sham" ? "Sham Cash " : ""}USD ${(now.USD - has.USD) / 100}, SYP ${(now.SYP - has.SYP) / 100}`); broadcast("money"); return { id: i, usd: now.USD - has.USD, syp: now.SYP - has.SYP };
   }));
   // only the last count of a person can be taken back, the ones before it are what it was built on
-  on("POST", "/api/cash/check/:id/void", "mgmt", (c) => { const x = row("cash_checks", id(c)); if (x.void || one("SELECT 1 FROM cash_checks WHERE user_id=? AND void=0 AND id>?", x.user_id, x.id)) throw bad("يمكن التراجع عن آخر جرد فقط", "Only the latest count can be undone"); update("cash_checks", x.id, { void: 1 }); log(c.user, "void", "cash", x.id); broadcast("money"); return {}; });
-  const checks = (m) => all("SELECT k.*, NOT EXISTS (SELECT 1 FROM cash_checks n WHERE n.user_id=k.user_id AND n.void=0 AND n.id>k.id) last FROM cash_checks k WHERE void=0 AND substr(date,1,7)=? ORDER BY id DESC", m);
+  on("POST", "/api/cash/check/:id/void", "mgmt", (c) => { const x = row("cash_checks", id(c)); if (x.void || one("SELECT 1 FROM cash_checks WHERE user_id=? AND via=? AND void=0 AND id>?", x.user_id, x.via, x.id)) throw bad("يمكن التراجع عن آخر جرد فقط", "Only the latest count can be undone"); update("cash_checks", x.id, { void: 1 }); log(c.user, "void", "cash", x.id); broadcast("money"); return {}; });
+  const checks = (m) => all("SELECT k.*, NOT EXISTS (SELECT 1 FROM cash_checks n WHERE n.user_id=k.user_id AND n.via=k.via AND n.void=0 AND n.id>k.id) last FROM cash_checks k WHERE void=0 AND substr(date,1,7)=? ORDER BY id DESC", m);
 
   /* ---- expenses that come back every month: rent, internet... They are recorded only when a person says they were paid ---- */
   const PEOPLE = ["salary", "draw"], repeats = () => all("SELECT id,name,category,currency,amount,day FROM repeats WHERE active=1 ORDER BY day,id");
@@ -48,5 +48,5 @@ export function dailyRoutes({ on, db, money, broadcast, h }){
   on("DELETE", "/api/repeats/:id", "mgmt", (c) => { const r = row("repeats", id(c)); update("repeats", r.id, { active: 0 }); log(c.user, "delete", "repeat", r.id, r.name); broadcast("money"); return {}; });
   on("POST", "/api/repeats/:id/skip", "mgmt", (c) => { const r = recorded(id(c), c.b.month, null); log(c.user, "skip", "repeat", r.id, `${r.name} ${c.b.month}`); broadcast("money"); return {}; });
 
-  return { social, publish, mayPublish, mayOpen, templates, checks, lateCount: () => lateShoots().length + one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND hold IS NULL AND due<?", local().date).n, repeats, repeatsDue, recorded };
+  return { social, publish, mayPublish, mayOpen, templates, checks, lateCount: () => lateShoots().length + one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND stage<4 AND hold IS NULL AND due<?", local().date).n, repeats, repeatsDue, settled, recorded };
 }

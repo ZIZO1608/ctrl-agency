@@ -17,6 +17,7 @@ import "/pages/settings.js";
 import "/pages/team.js";
 import "/pages/notes.js";
 import "/pages/person.js";
+import "/pages/helper.js";
 import "/pages/account.js";
 
 const V = { page: null, args: [], base: "", data: null, seq: 0 };
@@ -50,7 +51,7 @@ async function resub() { try { if (Notification.permission !== "granted") return
 
 /* ---- menu ---- */
 const items = () => [["today", L("اليوم", "Today"), "sun"], ["tasks", L("المهام", "Tasks"), "square-check-big"], ["calendar", L("التقويم", "Calendar"), "calendar"], ["chat", L("المحادثات", "Chat"), "message-circle"], ...(boss() || S.boot.user.jobs.includes("photographer") ? [["sessions", L("جلسات التصوير", "Photo sessions"), "camera"]] : []), ["notes", L("الملاحظات", "Notes"), "notebook-pen"],
-  ...(boss() ? [["clients", L("الزبائن", "Clients"), "users"]] : []), ["refs", L("الريفرنسات", "References"), "folder"], ["team", L("الفريق", "Team"), "trophy"], ...(boss() ? [["money", L("المالية", "Money"), "receipt"]] : []),
+  ...(boss() ? [["clients", L("الزبائن", "Clients"), "users"]] : []), ["refs", L("الريفرنسات", "References"), "folder"], ...(S.boot.ai || dev() ? [["helper", L("مساعد الكتابة", "Writing helper"), "wand-sparkles"]] : []), ["team", L("الفريق", "Team"), "trophy"], ...(boss() ? [["money", L("المالية", "Money"), "receipt"]] : []),
   ["reports", boss() ? L("التقارير", "Reports") : L("تقريري", "My report"), "chart-column"], ...(dev() ? [["leads", L("زبائن جدد", "Leads"), "search"]] : []), ...(boss() ? [["settings", L("الإعدادات", "Settings"), "settings"]] : [])];
 const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", note: "notes", person: "team", late: "tasks", round: "today", photographer: "sessions" };
 /* the menu at the side: icons only, it opens when the mouse or the keyboard is on it. On a phone the same list slides in over the whole screen */

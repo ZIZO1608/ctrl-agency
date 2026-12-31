@@ -208,6 +208,15 @@ CREATE TABLE rounds (user_id INTEGER NOT NULL REFERENCES users(id), date TEXT NO
 CREATE TABLE repeats (id INTEGER PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL, currency TEXT NOT NULL CHECK (currency IN ('USD','SYP')), amount INTEGER NOT NULL CHECK (amount > 0), day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 28), active INTEGER NOT NULL DEFAULT 1, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL) STRICT;
 CREATE TABLE repeat_marks (repeat_id INTEGER NOT NULL REFERENCES repeats(id), month TEXT NOT NULL, expense_id INTEGER REFERENCES expenses(id), PRIMARY KEY (repeat_id, month)) STRICT;   -- no expense = skipped that month
 CREATE INDEX repeat_marks_expense ON repeat_marks(expense_id);
+`,
+// where the money is: in the hand, or in that person's Sham Cash. A person can also move their own money between the two
+`ALTER TABLE payments ADD COLUMN via TEXT NOT NULL DEFAULT 'cash' CHECK (via IN ('cash','sham'));
+ALTER TABLE expenses ADD COLUMN via TEXT NOT NULL DEFAULT 'cash' CHECK (via IN ('cash','sham'));
+ALTER TABLE cash_checks ADD COLUMN via TEXT NOT NULL DEFAULT 'cash' CHECK (via IN ('cash','sham'));
+CREATE TABLE transfers_new (id INTEGER PRIMARY KEY, date TEXT NOT NULL, from_id INTEGER NOT NULL REFERENCES users(id), to_id INTEGER NOT NULL REFERENCES users(id), usd INTEGER NOT NULL CHECK (usd > 0), currency TEXT NOT NULL CHECK (currency IN ('USD','SYP')), amount INTEGER NOT NULL CHECK (amount > 0), rate REAL NOT NULL, note TEXT NOT NULL DEFAULT '', void INTEGER NOT NULL DEFAULT 0, created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL,
+  via TEXT NOT NULL DEFAULT 'cash' CHECK (via IN ('cash','sham')), via_to TEXT NOT NULL DEFAULT 'cash' CHECK (via_to IN ('cash','sham')), CHECK (from_id <> to_id OR via <> via_to)) STRICT;
+INSERT INTO transfers_new(id,date,from_id,to_id,usd,currency,amount,rate,note,void,created_by,created_at) SELECT id,date,from_id,to_id,usd,currency,amount,rate,note,void,created_by,created_at FROM transfers;
+DROP TABLE transfers; ALTER TABLE transfers_new RENAME TO transfers;
 `];
 
 export const DEFAULTS = {

@@ -76,7 +76,7 @@ export function sessionRoutes({ on, db, money, notes, broadcast, h }){
     const p = personOf(c.p.key), m = money.inUsd(c.b), b = wages.book(p.key), over = m.usd - b.owed;
     // a pound amount rounds to a few cents more or less than what is owed
     if (over > 5 && !c.b.force) throw fail(409, `المبلغ أكبر من المستحق (${one$(b.owed)}). تسجيل ${one$(over)} كدفعة مقدمة؟|This is more than what is owed (${one$(b.owed)}). Record ${one$(over)} as paid ahead?`, "over");
-    const i = insert("expenses", { date: date(c.b), category: "salary", ...m, payee_id: p.own ? p.id : null, out_id: p.own ? null : p.id, sessions: 1, got: p.own && p.id === c.user.id ? "yes" : null, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() });
+    const i = insert("expenses", { date: date(c.b), category: "salary", ...m, via: money.viaOf(c.b.via), payee_id: p.own ? p.id : null, out_id: p.own ? null : p.id, sessions: 1, got: p.own && p.id === c.user.id ? "yes" : null, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() });
     if (m.currency === "SYP") money.newRate(); log(c.user, "pay", "photographer", p.id, `${p.own ? row("users", p.id).name_en : row("outsiders", p.id).name} ${one$(m.usd)}`);
     if (p.own && p.id !== c.user.id) notes.notify([p.id], { ar: ["سُجّلت لك دفعة", `${one$(m.usd)} عن جلسات التصوير`], en: ["A payment was recorded for you", `${one$(m.usd)} for photo sessions`] }, "#/sessions/pay");
     broadcast("money"); return { id: i, owed: wages.book(p.key).owed };

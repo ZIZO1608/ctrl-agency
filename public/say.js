@@ -41,8 +41,10 @@ const PAY = /^(راتب|رواتب|اجر|اجور|سلفه|معاش|salary|wage
 const bare = (w) => w.replace(/^(وال|بال|لل|ال|لـ|ل|ب|ع|و)(?=[\u0600-\u06ff]{3})/, "");
 
 /* clients: [[id, name]], team: [[id, name, name2]], today: "2026-12-31" → { kind: "expense"|"payment"|"handover", … } */
-export function understand(text, { clients = [], team = [], me = 0, today }) {
-  const p = plain(text).replace(/\$/g, " $ ").replace(/(\d)([a-z\u0600-\u06ff])/g, "$1 $2").replace(/([\u0600-\u06ff])(\d)/g, "$1 $2").replace(/[،؛:!?؟()"'«»]/g, " ").replace(/,(?!\d{3})/g, " ").replace(/\.(?!\d)/g, " "), words = p.split(/\s+/).filter(Boolean); if (!words.length) return null;
+export function understand(text, { clients = [], team = [], me = 0, today, rate = 0 }) {
+  // two zeros were taken off the pound in 2026: a taxi is 500 now, not 50,000. Without a currency word the size decides, and the form shows it
+  const many = rate > 0 && rate < 2000 ? 200 : 2000;
+  const p = plain(text).replace(/\$/g, " $ ").replace(/(\d)([a-z\u0600-\u06ff])/g, "$1 $2").replace(/([\u0600-\u06ff])(\d)/g, "$1 $2").replace(/[،؛:!?؟()"'«»]/g, " ").replace(/,(?!\d{3})/g, " ").replace(/\.(?!\d)/g, " "), sham = /(^|\s)(?:(?:[بعل]|عال|بال|ال)?شام\s?كاش|sham\s?cash)(?=\s|$)/, via = sham.test(p) ? "sham" : "cash", words = p.replace(sham, " ").split(/\s+/).filter(Boolean); if (!words.length) return null;
   const a = amount(words), rest = words.filter((_, i) => !a || i < a.from || i >= a.to), has = (re) => rest.some((w) => re.test(w) || re.test(bare(w))), strict = (re) => rest.some((w) => re.test(w));
   // the longest name that is really in the sentence
   const flat = ` ${words.join(" ")} `, split = ` ${words.map(bare).join(" ")} `, find = (l) => { let hit = null; for (const [id, ...names] of l) for (const n of names) { const k = plain(n).replace(/[^a-z0-9\u0600-\u06ff]+/g, " ").trim(); if (k.length < 2) continue; for (const x of new Set([k, k.split(" ").map(bare).join(" ")])) for (const f of [flat, split]) { const at = f.indexOf(` ${x} `); if (at >= 0 && (!hit || x.length > hit.len)) hit = { id, len: x.length, at: f.slice(0, at).trim().split(" ").filter(Boolean).length }; } } return hit; };
@@ -50,7 +52,9 @@ export function understand(text, { clients = [], team = [], me = 0, today }) {
   const short = clients.flatMap(([id, n]) => { const k = plain(n).split(/\s+/).filter((w) => w.length > 2); return k.length > 1 ? k.slice(1).map((w) => [id, w]) : []; }), only = short.filter(([id, w]) => !short.some(([i2, w2]) => i2 !== id && w2 === w) && !clients.some(([i2, n]) => i2 !== id && plain(n).split(/\s+/).includes(w)));
   const c = find(clients) || find(only), who = find(team.filter(([id]) => id !== me));
   const cat = (CATS.find(([, re]) => has(re)) || [])[0] || "", verb = words.findIndex((w) => PAIDUS.test(w)), theirs = c && verb >= 0 && (c.at < verb || /^(دفع|دفعوا|دفعلي|دفعلنا|حولوا)$/.test(words[verb]) || (words[verb] === "paid" && words[verb + 1] === "us"));
-  const out = { amount: a ? a.v : "", currency: a ? a.cur || (a.v >= 2000 ? "SYP" : "USD") : "USD", date: strict(/^(امبارح|مبارح|امس|البارحه|yesterday)$/) ? new Date(Date.parse(today) - 864e5).toISOString().slice(0, 10) : today, note: String(text).trim().slice(0, 300) };
+  const out = { amount: a ? a.v : "", currency: a ? a.cur || (a.v >= (strict(IN) || theirs ? 2000 : many) ? "SYP" : "USD") : "USD", date: strict(/^(امبارح|مبارح|امس|البارحه|yesterday)$/) ? new Date(Date.parse(today) - 864e5).toISOString().slice(0, 10) : today, note: String(text).trim().slice(0, 300), via };
+  // out of the phone into the hand, or back: the money stays with the same person
+  if (via === "sham" && !who && !c && !cat && !strict(/^(شخصي|personal|لالي|الي)$/)) { if (strict(/^(سحبت|سحبنا|سحب|withdrew|withdraw|took)$/)) return { kind: "move", way: "out", ...out }; if (strict(/^(اودعت|اودعنا|عبيت|حطيت|deposited|put)$/)) return { kind: "move", way: "in", ...out }; }
   if (strict(IN) || (theirs && !cat)) return { kind: "payment", ...out, client_id: c ? c.id : "" };
   if (has(PAY)) return { kind: "expense", ...out, category: "salary", payee_id: who ? who.id : "" };
   if (has(DRAW)) return { kind: "expense", ...out, category: "draw", payee_id: who ? who.id : me };
