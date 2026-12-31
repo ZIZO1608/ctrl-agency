@@ -1,5 +1,5 @@
 import test from "node:test"; import assert from "node:assert/strict";
-import { boot } from "./helper.mjs"; import { local, addDays, addMonths } from "../server/util.mjs"; import { understand } from "../public/say.js";
+import { boot, PRICES } from "./helper.mjs"; import { local, addDays, addMonths } from "../server/util.mjs"; import { understand } from "../public/say.js";
 const eq = assert.equal, ok = (r) => (eq(r.s, 200, r.t), r.j), T = () => local().date, M = () => T().slice(0, 7);
 
 test("one sentence about money", () => {
@@ -77,4 +77,11 @@ test("the morning round and the next step of a client", async () => {
     eq(ok(await boss("GET", "/api/today")).round.begun, false); for (const k of ["zz", "c99", ""]) assert([400, 404].includes((await boss("POST", "/api/round", { key: k })).s), k); ok(await boss("POST", "/api/round", { key: `c${a}` })); eq((await R()).clients[0].seen, true); ok(await boss("POST", "/api/round", { key: "late" })); ok(await boss("POST", "/api/round", { key: "late" })); eq(ok(await boss("GET", "/api/today")).round.n, 1);
     ok(await boss("POST", "/api/round", { key: "late", on: 0 })); assert.deepEqual((await R()).done, []); for (const k of ["late", "clients", "money", "team", "me"]) ok(await boss("POST", "/api/round", { key: k })); eq(ok(await boss("GET", "/api/today")).round, null); d.run("UPDATE rounds SET date=?", addDays(T(), -1)); eq(ok(await boss("GET", "/api/today")).round.n, 0);
   } finally { await x.close(); }
+});
+test("a price file also sets how the calculators count, all or nothing, and nothing else", async () => {
+  const x = await boot(), { boss, app } = x, sara = await x.person("sara", "employee", ["editor"]);
+  const f = { ...PRICES, settings: { hour_rate: 4, shoot_cost: 3, reels_shoot: 2, levels: { simple: { shoot: 1, edit: 1 }, medium: { shoot: 2, edit: 2 }, complex: { shoot: 5, edit: 5 } }, agency_en: "Other" } };
+  eq((await boss("POST", "/api/prices/load", { settings: { hour_rate: 9, reels_shoot: 0 } })).s, 400); eq(app.db.settings().hour_rate, 500);
+  ok(await boss("POST", "/api/prices/load", f)); const s = app.db.settings(); eq(s.hour_rate, 400); eq(s.shoot_cost, 300); eq(s.levels.medium.edit, 2); eq(s.agency_en, "CTRL"); eq((await sara("POST", "/api/prices/load", f)).s, 403);
+  await x.close();
 });

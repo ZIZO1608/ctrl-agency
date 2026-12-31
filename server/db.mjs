@@ -212,7 +212,7 @@ CREATE INDEX repeat_marks_expense ON repeat_marks(expense_id);
 
 export const DEFAULTS = {
   agency_ar: "كنترول", agency_en: "CTRL", phone: "", email: "", address: "حلب، سوريا", instagram: "",
-  hour_rate: 500, fixed_month: 0, reels_month: 30, margin: 50, syp_rate: 0, rounds: 2, valid_days: 14, due_days: 7,
+  hour_rate: 500, fixed_month: 0, reels_month: 30, margin: 50, shoot_cost: 0, reels_shoot: 2, syp_rate: 0, rounds: 2, valid_days: 14, due_days: 7,
   morning: "08:30", before: 30, after: 30, off_days: [5], check_every: 90, check_wait: 10, edit_pct: 25, levels: { simple: { shoot: 1, edit: 1.5 }, medium: { shoot: 1.5, edit: 2.5 }, complex: { shoot: 4, edit: 7 } }, work_examples: "", auto_plan: 1, evening: "20:00"
 };
 
