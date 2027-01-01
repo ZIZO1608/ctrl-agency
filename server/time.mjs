@@ -1,5 +1,5 @@
 /* The work timer: one running per person, pause and continue, work that is not a task, planned time, and fixing forgotten time. */
-import { V, bad, local, addDays, monthDays } from "./util.mjs";
+import { V, bad, local, addDays, monthDays, waited } from "./util.mjs";
 const HOUR = 3600e3, NUDGE = 45 * 60e3;
 // work that is not a task
 export const WHAT = { meeting: ["اجتماع", "Meeting"], client: ["تواصل مع زبون", "Talking to a client"], prep: ["تجهيز وديكور", "Preparation and decor"], print: ["متابعة طباعة", "Print follow-up"], admin: ["ترتيب وإدارة", "Office work"], other: ["عمل آخر", "Other work"] };
@@ -14,7 +14,7 @@ export function timeRoutes({ on, db, notes, broadcast, stage, h }){
   /* ---- running and paused. Start and end times come from this server, never from the phone ---- */
   const live = (uid) => one(`${SEL} WHERE e.user_id=? AND e.end IS NULL`, uid);
   // a pause is the last thing you did today, marked so it can go on with one tap
-  const held = (uid) => { const e = one(`${SEL} WHERE e.user_id=? AND e.void=0 AND e.hand=0 ORDER BY e.start DESC, e.id DESC LIMIT 1`, uid); return e && e.paused && e.end && e.day === local().date && can(e, uid) ? e : null; };
+  const held = (uid) => { const e = one(`${SEL} WHERE e.user_id=? AND e.void=0 AND e.hand=0 ORDER BY e.start DESC, e.id DESC LIMIT 1`, uid); return e && e.paused && e.end && local(new Date(e.end)).date === local().date && can(e, uid) ? e : null; };
   const can = (e, uid) => !e.task_id || !!one("SELECT 1 x FROM tasks WHERE id=? AND deleted=0 AND hold IS NULL AND stage<2 AND assignee_id=?", e.task_id, uid);
   function running(uid){
     const e = live(uid) || held(uid); if (!e) return null;
@@ -23,10 +23,11 @@ export function timeRoutes({ on, db, notes, broadcast, stage, h }){
     return { id: e.id, task_id: e.task_id, what: e.what, title: e.title, client_id: e.cid, kind: e.kind, start: e.start, asked: e.asked, paused: e.end ? e.end : null, base: Math.round(past + (e.end ? e.end - e.start : 0)), plan: e.plan_min, spent: e.task_id ? hours("task_id=? AND id<>?", e.task_id, e.id) + (e.end ? (e.end - e.start) / HOUR : 0) : 0 };
   }
   const stop = (e, at = Date.now(), auto = 0, paused = 0) => { update("time_entries", e.id, { end: Math.max(e.start, at), auto, paused }); broadcast("time"); };
-  const halt = (e, paused = 0) => stop(e, e.asked || Date.now(), e.asked ? 1 : 0, e.asked ? 0 : paused);
-  const stopTask = (tid) => { for (const e of all("SELECT * FROM time_entries WHERE task_id=? AND end IS NULL", tid)) halt(e); run("UPDATE time_entries SET paused=0 WHERE task_id=? AND paused>0", tid); };
-  const stopUser = (uid) => { const e = live(uid); if (e) halt(e); run("UPDATE time_entries SET paused=0 WHERE user_id=? AND paused>0", uid); };
-  const begin = (uid, x) => { stopUser(uid); const now = Date.now(); insert("time_entries", { user_id: uid, task_id: null, what: null, client_id: null, ...x, start: now, seen: now, day: local().date }); broadcast("time"); return { timer: running(uid) }; };
+  // whoever taps it is there, so an open "Still working?" is answered by that tap. When someone else stops it, the unanswered time doesn't count
+  const halt = (e, me = false, paused = 0) => (e.asked && !me ? stop(e, e.asked, 1) : stop(e, Date.now(), 0, paused));
+  const stopTask = (tid, by = 0) => { for (const e of all("SELECT * FROM time_entries WHERE task_id=? AND end IS NULL", tid)) halt(e, e.user_id === by); run("UPDATE time_entries SET paused=0 WHERE task_id=? AND paused>0", tid); };
+  const stopUser = (uid, me = false) => { const e = live(uid); if (e) halt(e, me); run("UPDATE time_entries SET paused=0 WHERE user_id=? AND paused>0", uid); };
+  const begin = (uid, x) => { stopUser(uid, true); const now = Date.now(); insert("time_entries", { user_id: uid, task_id: null, what: null, client_id: null, ...x, start: now, seen: now, day: local().date }); broadcast("time"); return { timer: running(uid) }; };
 
   function check(now = Date.now()){
     const s = db.settings();
@@ -42,13 +43,13 @@ export function timeRoutes({ on, db, notes, broadcast, stage, h }){
   on("POST", "/api/tasks/:id/start", "staff", (c) => tx(() => {
     const t = task(c); if (t.assignee_id !== c.user.id) throw bad("المؤقت لصاحب المهمة فقط", "Only the person on the task can run its timer"); if (t.stage > 1) throw bad("هذه المهمة ليست قيد العمل", "This task isn't in progress");
     const r = live(c.user.id); if (r && r.task_id === t.id) return { timer: running(c.user.id) };
-    if (t.stage === 0) stage(t, 1, c.user, ""); else if (t.hold) update("tasks", t.id, { hold: null, hold_on: null });
+    if (t.stage === 0) stage(t, 1, c.user, ""); else if (t.hold) update("tasks", t.id, { due: waited(t, local().date), hold: null, hold_on: null });
     return begin(c.user.id, { task_id: t.id });
   }));
   on("POST", "/api/time/start", "staff", (c) => tx(() => begin(c.user.id, { what: V.one(c.b.what, Object.keys(WHAT), "العمل / Work"), client_id: client(c.b.client_id, { req: false }) })));
-  on("POST", "/api/time/pause", "staff", (c) => tx(() => { const e = live(c.user.id); if (e) halt(e, 1); return { timer: running(c.user.id) }; }));
+  on("POST", "/api/time/pause", "staff", (c) => tx(() => { const e = live(c.user.id); if (e) halt(e, true, 1); return { timer: running(c.user.id) }; }));
   on("POST", "/api/time/resume", "staff", (c) => tx(() => { if (live(c.user.id)) return { timer: running(c.user.id) }; const e = held(c.user.id); if (!e) throw bad("لا يوجد عمل متوقف لتتابعه", "There is nothing paused to continue"); return begin(c.user.id, { task_id: e.task_id, what: e.what, client_id: e.client_id }); }));
-  on("POST", "/api/time/stop", "staff", (c) => tx(() => { stopUser(c.user.id); return {}; }));
+  on("POST", "/api/time/stop", "staff", (c) => tx(() => { stopUser(c.user.id, true); return {}; }));
   on("POST", "/api/time/here", "staff", (c) => { run("UPDATE time_entries SET seen=?, asked=NULL WHERE user_id=? AND end IS NULL", Date.now(), c.user.id); broadcast("time"); return { timer: running(c.user.id) }; });
 
   /* ---- the records ---- */
@@ -88,11 +89,14 @@ export function timeRoutes({ on, db, notes, broadcast, stage, h }){
     const old = c.b.replaces ? row("time_entries", V.int(c.b.replaces, "id", { min: 1 })) : null; if (old && (old.user_id !== c.user.id || old.void || !old.end)) throw no();
     const day = V.date(c.b.day, "اليوم / Day"), at = (t) => Date.parse(`${day}T${t}:00Z`) - off(day), today = local().date, reason = V.str(c.b.reason, "السبب / Reason", { max: 200, req: true });
     if (day > today || day < addDays(today, -14)) throw bad("يمكن إضافة وقت لآخر 14 يوماً فقط", "You can add time for the last 14 days only");
-    const start = at(V.time(c.b.from, "من / From")); let end = at(V.time(c.b.to, "إلى / To")); if (end < start) end += 24 * HOUR;   // work that went past midnight
+    let start = at(V.time(c.b.from, "من / From")), end = at(V.time(c.b.to, "إلى / To")); if (end < start) end += 24 * HOUR;   // work that went past midnight
     if (end - start < 60e3) throw bad("وقت البداية والنهاية متساويان", "The start and the end are the same"); if (end - start > 16 * HOUR) throw bad("تأكد من البداية والنهاية، المدة طويلة جداً", "Check the start and the end, that is too long");
     if (end > Date.now() + 60e3) throw bad("هذا الوقت لم يأتِ بعد", "That time hasn't come yet");
     const x = { task_id: null, what: null, client_id: null }; if (old && c.b.work === undefined) Object.assign(x, { task_id: old.task_id, what: old.what, client_id: old.client_id });
     else { const w = String(c.b.work || ""); if (/^\d+$/.test(w)) { const t = task(c, Number(w)); if (t.assignee_id !== c.user.id && !(old && old.task_id === t.id)) throw no(); x.task_id = t.id; } else { x.what = V.one(w, Object.keys(WHAT), "العمل / Work"); x.client_id = client(c.b.client_id, { req: false }); } }
+    // the form shows minutes, the record has seconds: an unchanged time keeps its own, and a neighbour in the same minute is not an overlap
+    const minute = (a, b) => Math.floor(a / 60e3) === Math.floor(b / 60e3); if (old && minute(old.start, start)) start = old.start; if (old && minute(old.end, end)) end = old.end;
+    for (const n of all("SELECT start,end FROM time_entries WHERE user_id=? AND void=0 AND id<>? AND start<? AND COALESCE(end,?)>?", c.user.id, old ? old.id : 0, end, Date.now(), start)) { if (n.end && n.end - start < 60e3) start = n.end; else if (end - n.start < 60e3) end = n.start; }
     const hit = one(`${SEL} WHERE e.user_id=? AND e.void=0 AND e.id<>? AND e.start<? AND COALESCE(e.end,?)>? LIMIT 1`, c.user.id, old ? old.id : 0, end, Date.now(), start);
     if (hit) { const f = (t) => local(new Date(t)).time; throw bad(`يتداخل مع: ${title(hit, 0)}، ${f(hit.start)} - ${hit.end ? f(hit.end) : "الآن"}`, `It overlaps with: ${title(hit, 1)}, ${f(hit.start)} - ${hit.end ? f(hit.end) : "now"}`); }
     if (old) update("time_entries", old.id, { void: 1, paused: 0, note: reason });

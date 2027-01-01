@@ -7,7 +7,7 @@ export const PICKS = ["variety", "shooting", "speed", "design", "contact"], WISH
 const avgOf = (s) => { const l = Object.values(s); return l.reduce((a, b) => a + b, 0) / l.length; };
 
 export function calendarRoutes({ on, db, notes, broadcast, render, print, h }){
-  const { all, one, run, insert, update, tx, log } = db, { id, row, client, person, nf, usedIn, portal, rateMonth, aspects } = h;
+  const { all, one, run, insert, update, tx, log } = db, { id, row, client, person, nf, usedIn, portal, rateMonth, aspects, ver, sameAs } = h, itemVer = (p) => ver(p.kind, p.title, p.caption, p.ref_url, p.date, p.time);
   const month = (c) => V.month(c.p.month, "month");
 
   /* ---- one client's month ---- */
@@ -59,15 +59,19 @@ export function calendarRoutes({ on, db, notes, broadcast, render, print, h }){
 
   /* ---- the client's side, through the private link ---- */
   const onShare = (x, m) => { if (!shared(x.id, m).shared_at) throw nf(); return m; };
-  const shownTo = (x) => all("SELECT month,note FROM client_months WHERE client_id=? AND shared_at IS NOT NULL AND month>=? ORDER BY month", x.id, addMonths(local().month, -1)).map((r) => ({ ...r, shoots: shoots(x.id, r.month).map(({ title, date, start, place, status }) => ({ title, date, start, place, status })), items: items(x.id, r.month).map(({ id, kind, title, caption, ref_url, date, time, state, client_note, published_at, post_url }) => ({ id, kind, title, caption, ref_url, date, time, state, client_note, published: !!published_at, post_url })) })).filter((r) => r.items.length);
+  const shownTo = (x) => all("SELECT month,note FROM client_months WHERE client_id=? AND shared_at IS NOT NULL AND month>=? ORDER BY month", x.id, addMonths(local().month, -1)).map((r) => ({ ...r, shoots: shoots(x.id, r.month).map(({ title, date, start, place, status }) => ({ title, date, start, place, status })), items: items(x.id, r.month).map(({ id, kind, title, caption, ref_url, date, time, state, client_note, published_at, post_url }) => ({ id, kind, title, caption, ref_url, date, time, state, client_note, published: !!published_at, post_url, v: itemVer({ kind, title, caption, ref_url, date, time }) })) })).filter((r) => r.items.length);
   on("POST", "/api/p/:token/cal/:month/seen", "open", (c) => { const x = portal(c), m = onShare(x, month(c)); if (!c.user && !shared(x.id, m).seen_at) { run("UPDATE client_months SET seen_at=? WHERE client_id=? AND month=?", iso(), x.id, m); broadcast("plan"); } return {}; });
   const tell = (x, m, ar, en) => notes.notify(notes.who("plan"), { ar: [ar, x.name], en: [en, x.name] }, `#/cal/${x.id}/${m}`, `cal${x.id}`);
-  on("POST", "/api/p/:token/cal/:month/ok", "open", (c) => tx(() => { const x = portal(c), m = onShare(x, month(c)), n = Number(run("UPDATE plan_items SET state='ok' WHERE client_id=? AND month=? AND state IS NULL", x.id, m).changes); if (n) { tell(x, m, "الزبون وافق على التقويم", "The client approved the calendar"); broadcast("plan"); } return { ok: n }; }));
+  on("POST", "/api/p/:token/cal/:month/ok", "open", (c) => tx(() => { const x = portal(c), m = onShare(x, month(c)), wait = all("SELECT * FROM plan_items WHERE client_id=? AND month=? AND state IS NULL", x.id, m); if (Array.isArray(c.b.seen)) { const v = wait.filter((p) => !p.published_at).map(itemVer); if (v.length !== c.b.seen.length || v.some((k) => !c.b.seen.includes(k))) sameAs({ b: { v: "old" } }, "new"); }
+    const n = wait.length; run("UPDATE plan_items SET state='ok' WHERE client_id=? AND month=? AND state IS NULL", x.id, m); if (!n) return { ok: 0 };
+    const left = one("SELECT COUNT(*) n FROM plan_items WHERE client_id=? AND month=? AND state='change'", x.id, m).n; if (left) tell(x, m, `الزبون وافق على الباقي، وبقيت تعديلات مطلوبة: ${left}`, `The client approved the rest, changes still wanted: ${left}`); else tell(x, m, "الزبون وافق على التقويم", "The client approved the calendar"); broadcast("plan"); return { ok: n }; }));
   on("POST", "/api/p/:token/cal/items/:id", "open", (c) => tx(() => {
     const x = portal(c), p = one("SELECT * FROM plan_items WHERE id=? AND client_id=?", id(c), x.id); if (!p) throw nf(); onShare(x, p.month); if (p.published_at) throw fail(409, "هذا نُشر من قبل|This one is already published");
     const to = V.one(c.b.state, ["ok", "change"], "state"), note = to === "change" ? V.str(c.b.note, "ما المطلوب تعديله / What to change", { max: 1000, req: true }) : "";
-    update("plan_items", p.id, { state: to, client_note: note }); if (to === "change") notes.notify(notes.who("plan"), { ar: [`${x.name}: تعديل على التقويم`, `${p.title}: ${note}`], en: [`${x.name}: a calendar change`, `${p.title}: ${note}`] }, `#/cal/${x.id}/${p.month}`, `cal${p.id}`);
+    if (to === "ok") sameAs(c, itemVer(p));
+    update("plan_items", p.id, { state: to, client_note: note }); if (to === "change") notes.notify(notes.who("plan"), { ar: [`${x.name}: تعديل على التقويم`, `${p.title}: ${note}`], en: [`${x.name}: a calendar change`, `${p.title}: ${note}`] }, `#/cal/${x.id}/${p.month}`, `calitem${p.id}`);
     else if (!one("SELECT 1 FROM plan_items WHERE client_id=? AND month=? AND (state IS NULL OR state<>'ok')", x.id, p.month)) tell(x, p.month, "الزبون وافق على التقويم", "The client approved the calendar");
+    else if (p.state === "change") notes.notify(notes.who("plan"), { ar: [`${x.name}: لم يعد يريد التعديل`, p.title], en: [`${x.name}: the change is no longer needed`, p.title] }, `#/cal/${x.id}/${p.month}`, `calitem${p.id}`);
     broadcast("plan"); return {};
   }));
   on("GET", "/api/p/:token/cal/:month/file", "open", async (c) => { c.limit("calfile", 12); const x = portal(c), m = onShare(x, month(c)); return file(c, x, m); });
@@ -78,10 +82,10 @@ export function calendarRoutes({ on, db, notes, broadcast, render, print, h }){
     const m = rateMonth(); return { month: m, clients: all("SELECT id,name,phone,lang,portal,active FROM clients ORDER BY name").map((x) => ({ ...x, ask: one("SELECT at,opened_at FROM rating_asks WHERE client_id=? AND month=?", x.id, m) || null, ratings: all("SELECT * FROM ratings WHERE client_id=? ORDER BY month DESC LIMIT 12", x.id).map(full) })).filter((x) => x.active || x.ratings.length) };
   });
   on("POST", "/api/ratings/ask", "clients", (c) => { const i = client(c.b.client_id); run("INSERT INTO rating_asks(client_id,month,at,by_id) VALUES(?1,?2,?3,?4) ON CONFLICT(client_id,month) DO UPDATE SET at=?3, by_id=?4", i, rateMonth(), iso(), c.user.id); broadcast("ratings"); return {}; });
-  on("POST", "/api/p/:token/rate/open", "open", (c) => { const x = portal(c); if (!c.user && Number(run("UPDATE rating_asks SET opened_at=? WHERE client_id=? AND month=? AND opened_at IS NULL", iso(), x.id, rateMonth()).changes)) broadcast("ratings"); return {}; });
+  on("POST", "/api/p/:token/rate/open", "open", (c) => { const x = portal(c); if (!c.user && Number(run("UPDATE rating_asks SET opened_at=? WHERE client_id=? AND month=? AND opened_at IS NULL", iso(), x.id, rateMonth(x)).changes)) broadcast("ratings"); return {}; });
   const picks = (l, from) => JSON.stringify(from.filter((k) => Array.isArray(l) && l.includes(k)));
   on("POST", "/api/p/:token/rating", "open", (c) => tx(() => {
-    const x = portal(c), m = rateMonth(), s = {}, b = c.b, sc = b.scores || {}; for (const a of aspects(x)) if (a !== "flex" || sc.flex !== undefined) s[a] = V.int(sc[a], "التقييم / Rating", { min: 1, max: 5 });   // a page opened before "flex" existed doesn't send it
+    const x = portal(c), m = [rateMonth(x), rateMonth()].find((k) => k === c.b.month) || rateMonth(x), s = {}, b = c.b, sc = b.scores || {}; for (const a of aspects(x)) if (a !== "flex" || sc.flex !== undefined) s[a] = V.int(sc[a], "التقييم / Rating", { min: 1, max: 5 });   // a page opened before "flex" existed doesn't send it
     run("INSERT INTO ratings(client_id,month,scores,comment,name,picks,wishes,wish_note,at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(client_id,month) DO UPDATE SET scores=excluded.scores,comment=excluded.comment,name=excluded.name,picks=excluded.picks,wishes=excluded.wishes,wish_note=excluded.wish_note,at=excluded.at", x.id, m, JSON.stringify(s), V.str(b.comment, "التعليق / Comment", { max: 2000 }), V.str(b.name, "الاسم / Name", { max: 80 }), picks(b.picks, PICKS), picks(b.wishes, WISHES), V.str(b.wish_note, "التعليق / Comment", { max: 2000 }), iso());
     const v = avgOf(s), low = v < 3 || Object.values(s).some((n) => n <= 2); notes.notify(notes.who("clients"), { ar: [low ? `${x.name} غير راضٍ عن شيء` : `تقييم من ${x.name}`, `${v.toFixed(1)} من 5`], en: [low ? `${x.name} isn't happy with something` : `Rating from ${x.name}`, `${v.toFixed(1)} out of 5`] }, `#/ratings`, `rate${x.id}`); broadcast("clients"); broadcast("ratings"); return {};
   }));

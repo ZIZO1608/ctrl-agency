@@ -24,7 +24,7 @@ export const two = (s) => { const p = String(s || "").split("|"); return p.lengt
 
 /* ---- server ---- */
 export class Oops extends Error { constructor(m, code, status) { super(m); this.code = code; this.status = status; } }
-const offline = () => new Oops(L("لا يوجد اتصال بالإنترنت. لم يُحفظ شيء، جرّب مرة ثانية.", "No internet. Nothing was saved, try again."), "offline", 0);
+const offline = () => new Oops(L("انقطع الإنترنت قبل أن يصل الجواب. جرّب مرة ثانية.", "The internet dropped before the answer came. Try again."), "offline", 0);
 export const hooks = { login() {}, net() {}, opened() {}, closed() {}, go() {} };
 async function read(r) {
   const j = await r.json().catch(() => ({}));
@@ -163,11 +163,11 @@ export const closed = { fn: null };
 export function shut() { const d = $("dlg"), was = d.open; if (was) d.close(); d.innerHTML = ""; S.dirty = false; if (was) hooks.closed(); if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }
 export const form = (name, html, ok, more = "") => `<form data-f="${name}" novalidate>${html}<p class="err" role="alert" hidden></p><div class="acts"><button class="btn p">${ok}</button>${more}</div></form>`;
 /* yes/no question; with `reason` it also asks for a sentence and returns it */
-export function ask(text, ok, { reason = "", danger = false } = {}) {
+export function ask(text, ok, { reason = "", danger = false, max = 300, v = "", keep = null } = {}) {
   return new Promise((done) => {
-    const d = $("ask"); d.innerHTML = `<form method="dialog"><h2 id="at">${text}</h2>${reason ? `<div class="fld"><label for="ar">${reason}</label><textarea id="ar" rows="2" maxlength="300" required></textarea></div>` : ""}<div class="acts"><button value="y" class="btn ${danger ? "danger" : "p"}">${ok}</button><button value="" class="btn" formnovalidate>${L("رجوع", "Back")}</button></div></form>`;
+    const d = $("ask"); d.innerHTML = `<form method="dialog"><h2 id="at">${text}</h2>${reason ? `<div class="fld"><label for="ar">${reason}</label><textarea id="ar" rows="${max > 300 ? 4 : 2}" maxlength="${max}" dir="auto" required>${esc(v)}</textarea></div>` : ""}<div class="acts"><button value="y" class="btn ${danger ? "danger" : "p"}">${ok}</button><button value="" class="btn" formnovalidate>${L("رجوع", "Back")}</button></div></form>`;
     d.onclose = () => { const r = reason && $("ar") ? $("ar").value.trim() : true; const y = d.returnValue === "y"; d.innerHTML = ""; done(y ? r : false); };
-    d.returnValue = ""; d.showModal();
+    d.returnValue = ""; d.showModal(); if (keep && $("ar")) $("ar").oninput = (e) => keep(e.target.value);
   });
 }
 export async function copy(t) { try { await navigator.clipboard.writeText(t); toast(L("تم النسخ", "Copied")); } catch { await ask(`<bdi class="sel">${esc(t)}</bdi>`, L("تم", "Done")); } }

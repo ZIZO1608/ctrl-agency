@@ -1,5 +1,5 @@
 /* Before the system opens: sign in, the code from a phone app, a forgotten password, joining with an invitation, and the first setup. */
-import { S, $, L, esc, post, put, btn, fld, form, pair, check, icon, A, F, I, CR } from "/lib.js";
+import { S, $, L, esc, get, post, put, btn, fld, form, pair, check, icon, A, F, I, CR } from "/lib.js";
 import { easy } from "/easy.js";
 export const D = { at: "", enter() {}, clear() {}, lang() {}, step() {}, back() {}, fail() {} };
 const T = { creds: null, link: null, key: "" };
@@ -52,12 +52,19 @@ A["door-lang"] = () => {
 };
 // what the phone saved for weak internet belongs to whoever used it before
 const into = async () => { T.creds = T.link = null; T.key = T.name = ""; T.step = 0; keep(""); try { await caches.delete("data"); } catch {}
+  if (D.used) return location.reload();   // someone was here before: nothing of theirs stays in this page
   try { await D.enter(); } catch (e) { D.fail(e); } };   // already signed in: only opening failed, so trying again is a reload
 F.login = async (b) => { T.name = b.username; T.keep = b.keep; const r = await post("/login", b); if (r.need) { T.creds = b; next("code"); return; } await into(); };
 F.code = async (b) => { if (!T.creds) return doors("login"); await post("/login", { ...T.creds, code: b.code }); await into(); };
 F.forgot = async (b) => { await post("/forgot", { username: b.username }); T.name = b.username; doors("sent"); };
 F.setup = async (b) => { await post("/setup", b); await into(); };
-F.newpass = async (b) => { await put("/me", b); await into(); };
+F.newpass = async (b) => {
+  try { await put("/me", b); } catch (e) {
+    if (!e.status || e.status >= 500) { T.lost = 1; throw e; } if (!T.lost || e.code === "login") throw e;
+    T.lost = 0; try { await get("/boot"); } catch { throw e; }   // the answer to the first try was lost: the new password is already saved
+  }
+  await into();
+};
 F.link = async (b) => {
   try { await post("/link/use", { token: T.key, password: b.password, code: b.code, ...(T.link.kind === "join" || T.picked ? { lang: S.lang } : {}) }); }
   catch (e) {

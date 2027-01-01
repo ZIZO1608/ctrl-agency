@@ -18,9 +18,9 @@ function paint() {
 }
 async function draw() {
   try { d = await api("GET", url); } catch (e) { $("p").innerHTML = `<div class="logo">CTRL</div><p style="margin-top:24px">${e.status === 404 ? "هذا الرابط لم يعد يعمل. اطلب رابطاً جديداً منا.<br>This link no longer works. Please ask us for a new one." : `${esc(e.message)}<br>${btn("again", "", L("جرّب مرة ثانية", "Try again"))}`}</p>`; return; }
-  paint();
+  paint(); if (!document.hidden) api("POST", `${url}/seen`).catch(() => {});
 }
 const A = { again: draw, lang() { S.lang = S.lang === "ar" ? "en" : "ar"; paint(); }, async coming(v) { if (v === "no" && !(await ask(L("نخبرهم أنك لا تستطيع الحضور؟", "Tell them you can't come?"), L("أخبرهم", "Tell them")))) return; await api("POST", `${url}/coming`, { say: v }); toast(v === "yes" ? L("شكراً، تم التأكيد", "Thanks, confirmed") : L("وصلهم الخبر", "They were told")); await draw(); } };
 document.addEventListener("click", async (e) => { const b = e.target.closest("[data-a]"); if (!b || b.dataset.busy) return; b.dataset.busy = 1; try { await A[b.dataset.a](b.dataset.v); } catch (x) { toast(x.message); } delete b.dataset.busy; });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("ask").open) draw(); });
-draw().then(() => d && api("POST", `${url}/seen`).catch(() => {}));
+draw();

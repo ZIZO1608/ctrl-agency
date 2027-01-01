@@ -14,7 +14,7 @@ else {
     if (!move) return; const s = document.querySelector(".slate"); s.classList.remove("hit"); void s.offsetWidth; s.classList.add("hit"); scrollTo(0, 0);
     const t = sc[at].querySelector("input[type=text],input[type=tel]"), l = sc[at].querySelector("legend"); if (t && !sc[at].querySelector(".ops")) t.focus({ preventScroll: true }); else { l.tabIndex = -1; l.style.outline = "0"; l.focus({ preventScroll: true }); }
   };
-  const need = () => { const e = [...sc[at].querySelectorAll("[required]")].find((x) => !x.value.trim() || (x.type === "tel" && x.value.replace(/\D/g, "").length < 7)); if (e) { er.textContent = go.dataset.need; er.hidden = false; e.focus(); } return !!e; };
+  const need = () => { const e = [...sc[at].querySelectorAll("[required]")].find((x) => !x.value.trim() || (x.type === "tel" && x.value.replace(/[^\d\u0660-\u0669\u06f0-\u06f9]/g, "").length < 7)); if (e) { er.textContent = go.dataset.need; er.hidden = false; e.focus(); } return !!e; };
   document.documentElement.classList.add("js"); f.noValidate = true;
   f.addEventListener("submit", (e) => { if (need()) return e.preventDefault(); if (at < sc.length - 1) { e.preventDefault(); return show(at + 1); } go.disabled = true; go.textContent = go.dataset.busy; setTimeout(() => { go.disabled = false; keep(); }, 15000); });
   bk.onclick = () => show(at - 1);

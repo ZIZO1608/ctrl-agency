@@ -89,7 +89,7 @@ export function contractRoutes({ on, db, money, notes, broadcast, publicUrl, h: 
     const s = c.b.sign ? readSign(c.b.sign) : c.user.sign; if (!s) throw fail(400, "وقّع أولاً|Sign first", "sign"); if (c.b.sign) update("users", c.user.id, { sign: s });
     update("contracts", k.id, { status: "sent", number: money.number("CON"), our_name: k.lang === "en" ? c.user.name_en : c.user.name_ar, our_sign: s, user_id: c.user.id, sent_at: iso() }); log(c.user, "send", "contract", k.id, k.to_name); broadcast("contracts"); return out(row("contracts", k.id));
   }));
-  on("POST", "/api/contracts/:id/void", "prices", (c) => tx(() => { const k = row("contracts", id(c)); if (!["sent", "signed"].includes(k.status)) throw bad("هذا العقد ليس مرسلاً", "This contract isn't sent"); update("contracts", k.id, { status: "void" }); log(c.user, "void", "contract", k.id, k.to_name); broadcast("contracts"); return {}; }));
+  on("POST", "/api/contracts/:id/void", "prices", (c) => tx(() => { const k = row("contracts", id(c)); if (!["sent", "signed"].includes(k.status)) throw bad("هذا العقد ليس مرسلاً", "This contract isn't sent"); cancel(c.user, k.id); return {}; }));
 
   /* the client's phone */
   const mine = (tk) => { const k = one("SELECT * FROM contracts WHERE token=? AND status<>'draft'", tk); if (!k) throw fail(404, "غير موجود|Not found"); return k; };
@@ -103,16 +103,18 @@ export function contractRoutes({ on, db, money, notes, broadcast, publicUrl, h: 
       log(null, "sign", "contract", k.id, k.to_name); broadcast("contracts"); broadcast("proposals");
     });
     // the signature is safe. Starting the work comes after it, and a problem there never undoes it
-    let begun = false; try { begun = tx(() => begin(row("contracts", k.id))); } catch (e) { db.error("contract start", e); }
+    let begun = null; try { begun = tx(() => begin(row("contracts", k.id))); } catch (e) { db.error("contract start", e); }
     const cid = row("contracts", k.id).client_id;
-    notes.notify(notes.who("prices"), { ar: [`${k.to_name} وقّع العقد`, begun ? "مسودة الفاتورة والعمل جاهزة لمراجعتك" : k.proposal_id ? "افتح العرض وابدأ العمل" : name], en: [`${k.to_name} signed the contract`, begun ? "The draft invoice and the work are ready for you to check" : k.proposal_id ? "Open the offer and start the work" : name] }, cid ? `#/client/${cid}` : "#/money/contracts", "contract"); return {};
+    notes.notify(notes.who("prices"), { ar: [`${k.to_name} وقّع العقد`, begun ? (begun.check ? "بدأ العمل. مسودة فاتورة هذا الشهر عُدّلت باليد، ضع فيها السعر الجديد" : !begun.invoice_id ? "بدأ العمل. فاتورة هذا الشهر صادرة من قبل، والسعر الجديد يبدأ الشهر القادم" : "مسودة الفاتورة والعمل جاهزة لمراجعتك") : k.proposal_id ? "افتح العرض وابدأ العمل" : name], en: [`${k.to_name} signed the contract`, begun ? (begun.check ? "The work has started. This month's draft invoice was changed by hand, so put the new price in it" : !begun.invoice_id ? "The work has started. This month is already invoiced, so the new price starts next month" : "The draft invoice and the work are ready for you to check") : k.proposal_id ? "Open the offer and start the work" : name] }, cid ? `#/client/${cid}` : "#/money/contracts", "contract"); return {};
   });
   function begin(k){
-    const u = one("SELECT * FROM users WHERE id=? AND active=1", k.user_id) || one("SELECT * FROM users WHERE id=?", who("prices")[0]), p = k.proposal_id && row("proposals", k.proposal_id); let begun = false;
-    if (p && p.status === "sent") { accept(u, p.id); begun = true; }
+    const u = one("SELECT * FROM users WHERE id=? AND active=1", k.user_id) || one("SELECT * FROM users WHERE id=?", who("prices")[0]), p = k.proposal_id && row("proposals", k.proposal_id); let begun = null;
+    if (p && p.status === "sent") begun = accept(u, p.id, k.starts);
     const cid = row("contracts", k.id).client_id || (p && row("proposals", p.id).client_id); if (!cid) return begun;
-    update("contracts", k.id, { client_id: cid }); update("clients", cid, { active: 1, ...(k.ends ? { starts: k.starts, ends: k.ends } : {}) }); broadcast("clients"); return begun;
+    dates(k, cid); return begun;
   }
+  function dates(k, cid){ update("contracts", k.id, { client_id: cid }); update("clients", cid, { active: 1, ...(k.ends ? { starts: k.starts, ends: k.ends } : {}) }); broadcast("clients"); }
+  const cancel = (u, i) => { const k = row("contracts", i); update("contracts", k.id, { status: "void" }); log(u, "void", "contract", k.id, k.to_name); broadcast("contracts"); };
   on("POST", "/api/d/:token/seen", "open", (c) => { if (c.user) return {}; for (const t of ["proposals", "contracts"]) if (Number(run(`UPDATE ${t} SET seen_at=? WHERE token=? AND status='sent' AND seen_at IS NULL`, iso(), c.p.token).changes)) broadcast(t); return {}; });
-  return { of: (cid) => all("SELECT * FROM contracts WHERE client_id=? ORDER BY id DESC", cid).map(out), pub: (tk) => one("SELECT * FROM contracts WHERE token=? AND status<>'draft'", tk), forOffer: (pid) => { const k = live(pid); return k ? { id: k.id, status: k.status } : null; } };
+  return { cancel, dates, signed: (pid) => one("SELECT * FROM contracts WHERE proposal_id=? AND status='signed' ORDER BY id DESC LIMIT 1", pid) || null, of: (cid) => all("SELECT * FROM contracts WHERE client_id=? ORDER BY id DESC", cid).map(out), pub: (tk) => one("SELECT * FROM contracts WHERE token=? AND status<>'draft'", tk), forOffer: (pid) => { const k = live(pid); return k ? { id: k.id, status: k.status } : null; } };
 }

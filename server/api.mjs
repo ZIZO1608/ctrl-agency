@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { KEYS, extrasOf, roleRoutes, PROFIT, OWN_PAY, stale } from "./access.mjs";
-import { V, bad, fail, iso, local, addDays, addMonths, monthDays, weekday, token, sha } from "./util.mjs";
+import { V, bad, fail, iso, local, addDays, addMonths, monthDays, weekday, token, sha, waited } from "./util.mjs";
 import { hashPassword, goodPassword, noPassword } from "./auth.mjs";
 import { render, pdf, sheet, image } from "./docs.mjs";
 import { calendarPage } from "./calpage.mjs";
@@ -26,6 +26,8 @@ const KINDS = ["post", "reel", "story", "design", "print", "other"], JOBS = ["ph
 const CATS = ["transport", "subscriptions", "equipment", "print", "rent", "ads", "salary", "other", "draw"];
 const DAILY_WA = 15;   // more cold messages than this in a day and WhatsApp may block the number
 const LEAD_ST = ["new", "contacted", "replied", "meeting", "proposal", "won", "lost", "skipped"];
+// the voice note recorded with a new task. It explains the work to the team and is not the work itself
+const NOTE = "(mime LIKE 'audio/%' AND name IN ('ملاحظة صوتية','Voice note'))";
 export const MIME = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm", "application/pdf": "pdf", "audio/webm": "weba", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/wav": "wav" };
 
 export function makeApi({ db, form, auth, access, money, notes, jobs, leads, broadcast, publicUrl }){
@@ -161,7 +163,11 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
     // after it was sent for review, what the client will see is locked for employees
     if (!can(c.user, "tasks") && t.stage > 1 && (r.caption !== t.caption || r.work_url !== t.work_url)) throw bad("العمل عند المراجعة. اطلب إعادته لتعديل النص أو الرابط.", "This is in review. Ask to have it returned before changing the caption or the link.");
     update("tasks", t.id, r); log(c.user, "edit", "task", t.id, t.title);
-    if (r.assignee_id && r.assignee_id !== t.assignee_id && r.assignee_id !== c.user.id) notes.notify([r.assignee_id], { ar: ["مهمة جديدة", r.title], en: ["New task", r.title] }, `#/task/${t.id}`);
+    const but = (x) => (x !== c.user.id ? [x] : []);
+    if (r.assignee_id && r.assignee_id !== t.assignee_id) {
+      T.stopTask(t.id, c.user.id); notes.notify(but(r.assignee_id), { ar: ["مهمة جديدة", r.title], en: ["New task", r.title] }, `#/task/${t.id}`);
+      if (t.stage < 4) notes.notify(but(t.assignee_id), { ar: ["انتقلت المهمة إلى شخص آخر", r.title], en: ["This task went to someone else", r.title] }, "#/tasks");
+    } else if (r.due && r.due !== t.due && t.stage < 3) notes.notify(but(t.assignee_id), { ar: ["تغيّر موعد التسليم", `${r.title}، ${r.due}`], en: ["A due date changed", `${r.title}, ${r.due}`] }, `#/task/${t.id}`);
     broadcast("tasks"); return {};
   }));
   /* on hold: waiting for something outside the team, so it is not late. Starting it again gives back the days it waited */
@@ -171,7 +177,7 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
     notes.notify((can(c.user, "tasks") ? [t.assignee_id] : notes.who("tasks")).filter((x) => x !== c.user.id), { ar: ["مهمة معلّقة", `${t.title}: ${why}`], en: ["A task is on hold", `${t.title}: ${why}`] }, `#/task/${t.id}`); broadcast("tasks"); return {};
   }));
   on("POST", "/api/tasks/:id/resume", "staff", (c) => tx(() => {
-    const t = task(c), d = local().date; if (!t.hold) return { due: t.due }; const due = t.due < d ? [d, addDays(t.due, Math.round((Date.parse(d) - Date.parse(t.hold_on)) / 864e5))].sort()[1] : t.due;
+    const t = task(c), d = local().date; if (!t.hold) return { due: t.due }; const due = waited(t, d);
     update("tasks", t.id, { hold: null, hold_on: null, due }); log(c.user, "resume", "task", t.id, t.title); if (t.assignee_id !== c.user.id) notes.notify([t.assignee_id], { ar: ["عادت المهمة إلى العمل", t.title], en: ["Back to work on a task", t.title] }, `#/task/${t.id}`); broadcast("tasks"); return { due };
   }));
   /* a list of steps inside a task: one line is one step */
@@ -189,11 +195,11 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
     if (to === 3 && !t.client_id) throw bad("هذه المهمة بلا زبون، انقلها إلى منتهي مباشرة", "This task has no client, move it straight to done");
     const back = to === 1 && t.stage >= 2;
     // finishing needs something to look at: a file, a link, or for other work a written note
-    if (to === 2 && u && u.id === t.assignee_id && !t.work_url && !one("SELECT 1 FROM files WHERE task_id=?", t.id) && !(t.kind === "other" && note)) throw fail(400, t.kind === "other" ? "أضف ملفاً أو رابطاً أو اكتب ما أنجزته|Add a file, a link, or write what you finished" : "أضف ملف العمل أو رابطه قبل الإرسال|Add the finished file or its link before sending", "proof");
+    if (to === 2 && u && u.id === t.assignee_id && !t.work_url && !one(`SELECT 1 FROM files WHERE task_id=? AND NOT ${NOTE}`, t.id) && !(t.kind === "other" && note)) throw fail(400, t.kind === "other" ? "أضف ملفاً أو رابطاً أو اكتب ما أنجزته|Add a file, a link, or write what you finished" : "أضف ملف العمل أو رابطه قبل الإرسال|Add the finished file or its link before sending", "proof");
     // moved to done by mistake: undone the same day, or put back to the start, it was never finished
     const slip = t.stage === 4 && (to === 0 || t.first_done === local().date);
-    if (to !== 1) T.stopTask(t.id);
-    update("tasks", t.id, { stage: to, hold: null, hold_on: null, client_sent_at: null, done_at: to === 4 ? local().date : null, ...(to === 4 && !t.first_done ? { first_done: local().date, done_by: t.assignee_id } : slip ? { first_done: null, done_by: null } : {}), approved_via: to === 4 ? via || "admin" : null, revisions: t.revisions + (back ? 1 : 0), client_changes: t.client_changes + (back && t.stage === 3 ? 1 : 0) });
+    if (to !== 1) T.stopTask(t.id, u ? u.id : 0);
+    update("tasks", t.id, { stage: to, ...(to < 2 ? { due: waited(t, local().date) } : {}), hold: null, hold_on: null, client_sent_at: null, done_at: to === 4 ? local().date : null, ...(to === 4 && !t.first_done ? { first_done: local().date, done_by: t.assignee_id } : slip ? { first_done: null, done_by: null } : {}), approved_via: to === 4 ? via || "admin" : null, revisions: t.revisions + (back ? 1 : 0), client_changes: t.client_changes + (back && t.stage === 3 ? 1 : 0) });
     T.charge(t, to, back);
     if (note) say(t, u, note);
     if (u) log(u, "move", "task", t.id, `${t.title}: ${t.stage} > ${to}`); else insert("activity", { user_id: null, who: cname(t.client_id), action: to === 4 ? "approve" : "change", entity: "task", entity_id: t.id, detail: t.title, at: iso() });
@@ -212,7 +218,12 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   }));
   on("POST", "/api/tasks/:id/sent", "tasks", (c) => { const t = task(c); if (t.stage === 3) { update("tasks", t.id, { client_sent_at: iso() }); log(c.user, "send", "task", t.id, t.title); broadcast("tasks"); } return {}; });
   on("POST", "/api/tasks/:id/comments", "staff", (c) => tx(() => { const t = task(c), body = V.str(c.b.body, "التعليق / Comment", { max: 2000, req: true }); say(t, c.user, body); notes.notify([t.assignee_id, ...notes.who("tasks")].filter((x) => x !== c.user.id), { ar: [`تعليق من ${c.user.name_ar}`, `${t.title}: ${body}`.slice(0, 200)], en: [`Comment from ${c.user.name_en}`, `${t.title}: ${body}`.slice(0, 200)] }, `#/task/${t.id}`); broadcast("tasks"); return {}; }));
-  on("DELETE", "/api/tasks/:id", "tasks", (c) => { const t = task(c); update("tasks", t.id, { deleted: 1 }); log(c.user, "delete", "task", t.id, t.title); broadcast("tasks"); return {}; });
+  on("DELETE", "/api/tasks/:id", "tasks", (c) => tx(() => {
+    const t = task(c); T.stopTask(t.id, c.user.id); update("tasks", t.id, { deleted: 1 }); log(c.user, "delete", "task", t.id, t.title);
+    if (t.stage < 4 && t.assignee_id !== c.user.id) notes.notify([t.assignee_id], { ar: ["حُذفت مهمة كانت عندك", t.title], en: ["A task of yours was deleted", t.title] }, "#/tasks");
+    // a piece of the month's plan goes back to the plan, where it can be given to the team again or removed
+    if (Number(run("UPDATE plan_items SET task_id=NULL WHERE task_id=? AND published_at IS NULL", t.id).changes)) broadcast("plan"); broadcast("tasks"); return {};
+  }));
   // files arrive as the raw request body, straight to disk
   on("UPLOAD", "/api/tasks/:id/files", "staff", async (c) => {
     const t = task(c), open = (x) => { if (!can(c.user, "tasks") && x.stage > 1) throw bad("العمل عند المراجعة. اطلب إعادته لإضافة ملفات.", "This is in review. Ask to have it returned before adding files."); }; open(t); const mime = String(c.req.headers["content-type"] || "").split(";")[0]; if (!MIME[mime]) throw bad("النوع غير مدعوم. ارفع صورة أو فيديو أو PDF.", "Not a supported file. Upload an image, a video or a PDF.");
@@ -238,7 +249,7 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   // the same person can't be in two places at once
   function clash(s, crew, skip = 0){ const x = one(`SELECT s.start,s.end,c.name client,u.name_ar,u.name_en FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN users u ON u.id=k.user_id JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date=? AND s.id<>? AND s.start<? AND s.end>? AND k.user_id IN (${crew.map(() => "?").join(",")}) LIMIT 1`, s.date, skip, s.end, s.start, ...crew); return x ? { ar: `${x.name_ar} عنده تصوير ${x.client} من ${x.start} إلى ${x.end}`, en: `${x.name_en} is at the ${x.client} shoot from ${x.start} to ${x.end}` } : null; }
   // the price of someone who stays on the shoot is kept, unless a new one was typed
-  const setCrew = (i, crew, b, me, fresh) => { const had = new Map(all("SELECT user_id,fee,coming,arrive,seen_at FROM shoot_crew WHERE shoot_id=?", i).map((x) => [x.user_id, x])); run("DELETE FROM shoot_crew WHERE shoot_id=?", i); for (const x of crew) insert("shoot_crew", { shoot_id: i, user_id: x, fee: had.get(x)?.fee ?? null, coming: x === me.id ? "yes" : fresh ? null : had.get(x)?.coming ?? null, arrive: had.get(x)?.arrive ?? null, seen_at: had.get(x)?.seen_at ?? null });   // a new time has to be confirmed again
+  const setCrew = (i, crew, b, me, fresh) => { const had = new Map(all("SELECT user_id,fee,coming,arrive,seen_at FROM shoot_crew WHERE shoot_id=?", i).map((x) => [x.user_id, x])); run("DELETE FROM shoot_crew WHERE shoot_id=?", i); for (const x of crew) insert("shoot_crew", { shoot_id: i, user_id: x, fee: had.get(x)?.fee ?? null, coming: x === me.id && (fresh || !had.has(x)) ? "yes" : fresh ? null : had.get(x)?.coming ?? null, arrive: had.get(x)?.arrive ?? null, seen_at: had.get(x)?.seen_at ?? null });   // a new time has to be confirmed again
     sessions.setOut(i, b); if (b.fees && can(me, "money")) sessions.setFees(i, b.fees, me); };
   const clashErr = (x) => fail(409, `${x.ar}|${x.en}`, "clash");
   on("GET", "/api/shoots/:id", "staff", (c) => { const s = shootsOut([can(c.user, "money") ? row("shoots", id(c)) : shoot(c)])[0]; return { ...s, ...call.more(s, c.user), pay: sessions.payOf(s, c.user), folders: folders(s.client_id) }; });
@@ -263,7 +274,7 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
     const photo = c.b.photos && !have ? insert("tasks", { kind: "design", client_id: s.client_id, due: addDays(local().date, 2), in_package: 1, title: `تعديل صور، ${s.title}`, assignee_id: (crew.find((x) => x.jobs.includes("designer")) || one("SELECT id FROM users WHERE active=1 AND jobs LIKE '%designer%' ORDER BY id") || ed).id, stage: 1, shoot_id: s.id, created_by: c.user.id, created_at: iso() }) : 0, pid = photo && row("tasks", photo).assignee_id;
     if (pid && pid !== c.user.id) notes.notify([pid], { ar: ["صور للتعديل", `${ar}: تم التصوير`], en: ["Photos to edit", `${ar}: the shoot is done`] }, `#/task/${photo}`);
     // one shoot more than the package has: suggested as an extra, a person decides
-    const cl = row("clients", s.client_id), m = s.date.slice(0, 7); if (cl.shoots && doneIn(cl.id, m).shoots > cl.shoots) { const sv = one("SELECT price FROM services WHERE active=1 AND (name_en LIKE '%shoot%' OR name_en LIKE '%photo%') ORDER BY id"); insert("charges", { client_id: cl.id, kind: "extra", descr: `${cl.lang === "en" ? "Extra shoot" : "تصوير إضافي خارج الباقة"}: ${s.title}, ${s.date}`.slice(0, 300), usd: sv ? sv.price : 0, created_at: iso() }); broadcast("money"); }
+    const cl = row("clients", s.client_id), m = s.date.slice(0, 7); const extra = `${cl.lang === "en" ? "Extra shoot" : "تصوير إضافي خارج الباقة"}: ${s.title}, ${s.date}`.slice(0, 300); if (cl.shoots && doneIn(cl.id, m).shoots > cl.shoots && !one("SELECT 1 FROM charges WHERE client_id=? AND kind='extra' AND task_id IS NULL AND descr=?", cl.id, extra)) { const sv = one("SELECT price FROM services WHERE active=1 AND (name_en LIKE '%shoot%' OR name_en LIKE '%photo%') ORDER BY id"); insert("charges", { client_id: cl.id, kind: "extra", descr: extra, usd: sv ? sv.price : 0, created_at: iso() }); broadcast("money"); }
     log(c.user, "done", "shoot", s.id, ar);
     if (n && !have) notes.notify([...(make ? [ed.id] : []), ...planned.map((t) => t.assignee_id)].filter((x) => x !== c.user.id), { ar: ["مونتاج جديد", `${ar}: تم التصوير`], en: ["New editing work", `${ar}: the shoot is done`] }, "#/tasks");
     broadcast("shoots"); broadcast("tasks"); return { created: make, linked: planned.length, editor: ed.id, photos: photo ? 1 : 0 };
@@ -272,7 +283,7 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   on("POST", "/api/shoots/:id/undo", "shoots", (c) => tx(() => {
     const s = shoot(c); if (s.status !== "done") throw bad("هذا التصوير غير مسجل كمنتهٍ", "This shoot isn't recorded as done"); update("shoots", s.id, { status: "planned" });
     for (const t of all("SELECT * FROM tasks t WHERE shoot_id=? AND deleted=0 AND stage<2 AND work_url='' AND NOT EXISTS (SELECT 1 FROM files f WHERE f.task_id=t.id) AND NOT EXISTS (SELECT 1 FROM time_entries e WHERE e.task_id=t.id) AND NOT EXISTS (SELECT 1 FROM comments m WHERE m.task_id=t.id)", s.id)) update("tasks", t.id, /^(مونتاج ريل|تعديل صور)/.test(t.title) ? { deleted: 1 } : { shoot_id: null, stage: 0 });
-    run("DELETE FROM charges WHERE client_id=? AND status='suggested' AND task_id IS NULL AND kind='extra' AND descr LIKE ?", s.client_id, `%: ${s.title}, ${s.date}`); log(c.user, "undo", "shoot", s.id, cname(s.client_id)); for (const k of ["shoots", "tasks", "money"]) broadcast(k); return {};
+    run("DELETE FROM charges WHERE client_id=? AND status IN ('suggested','approved') AND invoice_id IS NULL AND task_id IS NULL AND kind='extra' AND descr LIKE ?", s.client_id, `%: ${s.title}, ${s.date}`); log(c.user, "undo", "shoot", s.id, cname(s.client_id)); for (const k of ["shoots", "tasks", "money"]) broadcast(k); return {};
   }));
   on("POST", "/api/shoots/:id/move", "staff", (c) => tx(() => { const s = shoot(c); if (s.status !== "planned") throw bad("هذا التصوير انتهى", "This shoot is closed"); const n = { ...s, date: V.date(c.b.date, "اليوم / Day"), start: V.time(c.b.start, "من / From"), end: V.time(c.b.end, "إلى / To") }; if (n.end <= n.start) throw bad("وقت الانتهاء يجب أن يكون بعد البداية", "The end must be after the start"); if (n.date < local().date) throw bad("اختر يوماً قادماً", "Choose a day that hasn't passed"); const crew = all("SELECT user_id FROM shoot_crew WHERE shoot_id=?", s.id).map((x) => x.user_id), x = clash(n, crew, s.id) || sessions.clash(n, all("SELECT out_id id FROM shoot_out WHERE shoot_id=?", s.id), s.id); if (x && !c.b.force) throw clashErr(x); const M = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)), at = s.leave_at ? Math.max(0, M(n.start) - (M(s.start) - M(s.leave_at))) : 0; n.leave_at = s.leave_at ? `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}` : null;   // leaving stays as long before the start as it was
     update("shoots", s.id, { date: n.date, start: n.start, end: n.end, leave_at: n.leave_at }); if (n.date !== s.date || n.start !== s.start) run("UPDATE shoot_crew SET coming=CASE WHEN user_id=? THEN 'yes' END WHERE shoot_id=?", c.user.id, s.id); call.moved(s.id, s, n); log(c.user, "move", "shoot", s.id, `${s.date} > ${n.date}`); notes.notify([...crew, ...notes.who("shoots")].filter((p) => p !== c.user.id), moved(n), `#/shoot/${s.id}`); broadcast("shoots"); return {}; }));
@@ -363,15 +374,22 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   const portal = (c) => { const x = one("SELECT * FROM clients WHERE portal=? AND active=1", c.p.token); if (!x) throw nf(); return x; };
   const prevMonth = () => addMonths(local().month, -1);
   // in the first days of a month people rate the month that just ended
-  const rateMonth = () => (Number(local().date.slice(8)) <= 7 ? prevMonth() : local().month);
+  const rateMonth = (x = null) => {
+    const m = Number(local().date.slice(8)) <= 7 ? prevMonth() : local().month, a = x && one("SELECT MAX(month) m FROM rating_asks WHERE client_id=?", x.id).m;
+    return a && a >= prevMonth() && a < m ? a : m;   // a link sent for last month still asks about last month when it is opened later
+  };
+  // what the client has in front of them. An approval carries it back, so nobody approves what they haven't seen
+  const ver = (...x) => sha(JSON.stringify(x)).slice(0, 12), sameAs = (c, v) => { if (c.b.v !== undefined && c.b.v !== v) throw fail(409, "تغيّر هذا قبل قليل، انظروا إليه من جديد|This just changed, please have another look"); };
+  // a voice note said when the task was made is for the team
+  const files4 = (t) => all(`SELECT id,name,mime,ver FROM files WHERE task_id=? AND old=0 AND NOT ${NOTE} ORDER BY COALESCE(first_id,id)`, t.id), itemVer = (t, f = files4(t)) => ver(t.title, t.caption, t.work_url, f.map((x) => x.id));
   const aspects = (x) => ["communication", "timing", ...(x.posts ? ["posts"] : []), ...(x.reels ? ["reels"] : []), ...(x.shoots ? ["shooting"] : []), "flex"];
-  on("GET", "/api/p/:token", "open", (c) => { const x = portal(c), m = rateMonth(), r = one("SELECT * FROM ratings WHERE client_id=? AND month=?", x.id, m);
+  on("GET", "/api/p/:token", "open", (c) => { const x = portal(c), m = rateMonth(x), r = one("SELECT * FROM ratings WHERE client_id=? AND month=?", x.id, m);
     return { name: x.name, lang: x.lang, month: m, aspects: aspects(x), quota: { posts: x.posts, reels: x.reels }, done: (({ posts, reels }) => ({ posts, reels }))(doneIn(x.id, local().month)), rating: r ? cal.full(r) : null, calendars: cal.shownTo(x),
-      items: all("SELECT id,title,kind,caption,work_url FROM tasks WHERE client_id=? AND stage=3 AND deleted=0 ORDER BY due,id", x.id).map((t) => ({ ...t, files: all("SELECT id,name,mime,ver FROM files WHERE task_id=? AND old=0 ORDER BY COALESCE(first_id,id)", t.id) })), boards: call.boards(x) }; });
+      items: all("SELECT id,title,kind,caption,work_url FROM tasks WHERE client_id=? AND stage=3 AND deleted=0 ORDER BY due,id", x.id).map((t) => { const files = files4(t); return { ...t, files, v: itemVer(t, files) }; }), boards: call.boards(x) }; });
   const portalTask = (c, x) => { const t = one("SELECT * FROM tasks WHERE id=? AND client_id=? AND stage=3 AND deleted=0", id(c), x.id); if (!t) throw fail(409, "تم الرد على هذا العمل من قبل|This one was already answered"); return t; };
-  on("POST", "/api/p/:token/items/:id/approve", "open", (c) => tx(() => { stage(portalTask(c, portal(c)), 4, null, "", "link"); return {}; }));
+  on("POST", "/api/p/:token/items/:id/approve", "open", (c) => tx(() => { const t = portalTask(c, portal(c)); sameAs(c, itemVer(t)); stage(t, 4, null, "", "link"); return {}; }));
   on("POST", "/api/p/:token/items/:id/change", "open", (c) => tx(() => { stage(portalTask(c, portal(c)), 1, null, V.str(c.b.note, "ما المطلوب تعديله / What to change", { max: 2000, req: true })); return {}; }));
-  on("GET", "/api/p/:token/files/:id", "open", (c) => { const x = portal(c), f = row("files", id(c)); if (!call.forClient(x, f) && (f.old || !one("SELECT 1 FROM tasks WHERE id=? AND client_id=? AND stage>=3 AND deleted=0", f.task_id, x.id))) throw nf(); return c.file(f); });
+  on("GET", "/api/p/:token/files/:id", "open", (c) => { const x = portal(c), f = row("files", id(c)); if (!call.forClient(x, f) && (f.old || one(`SELECT 1 FROM files WHERE id=? AND ${NOTE}`, f.id) || !one("SELECT 1 FROM tasks WHERE id=? AND client_id=? AND stage>=3 AND deleted=0", f.task_id, x.id))) throw nf(); return c.file(f); });
 
   /* ---- money ---- */
   const date = (b) => V.date(b.date, "التاريخ / Date"), note = (b) => V.str(b.note, "ملاحظة / Note", { max: 500 }), why = (b) => V.str(b.reason, "السبب / Reason", { max: 300, req: true });
@@ -379,9 +397,10 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   const holder = (v, n = "عند مين / Held by", giving = false) => { if (giving && money.cash().some((x) => x.user_id === Number(v) && (x.USD || x.SYP || x.sham_usd || x.sham_syp))) return Number(v); const i = person(v, n); if (!can(row("users", i), "money")) throw bad("المبالغ فقط عند من يدير المالية", "Only someone who works with the money can hold it"); return i; };
   on("GET", "/api/invoices", "money", () => money.invoices());
   const invIn = (b) => ({ client_id: client(b.client_id), lines: money.lines(b.lines, true), discount: V.cents(b.discount, "الحسم / Discount", { req: false }), due: V.date(b.due, "الاستحقاق / Due"), notes: V.str(b.notes, "ملاحظات / Notes", { max: 1000 }) });
-  on("GET", "/api/invoices/:id", "money", (c) => { const i = money.invoices("i.id=?", id(c))[0]; if (!i) throw nf(); return { ...i, lines: all("SELECT descr,qty,price,charge_id FROM invoice_lines WHERE invoice_id=? ORDER BY pos", i.id), payments: all("SELECT p.id,p.number,p.date,p.currency,p.amount,p.token,a.usd FROM allocations a JOIN payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.void=0", i.id) }; });
+  const draftVer = (i) => { const x = one("SELECT client_id,discount,due,notes FROM invoices WHERE id=?", i); return ver(x, all("SELECT descr,qty,price,charge_id FROM invoice_lines WHERE invoice_id=? ORDER BY pos", i)); };
+  on("GET", "/api/invoices/:id", "money", (c) => { const i = money.invoices("i.id=?", id(c))[0]; if (!i) throw nf(); return { ...i, v: draftVer(i.id), lines: all("SELECT descr,qty,price,charge_id FROM invoice_lines WHERE invoice_id=? ORDER BY pos", i.id), payments: all("SELECT p.id,p.number,p.date,p.currency,p.amount,p.token,a.usd FROM allocations a JOIN payments p ON p.id=a.payment_id WHERE a.invoice_id=? AND p.void=0", i.id) }; });
   on("POST", "/api/invoices", "money", (c) => tx(() => { const i = money.saveInvoice(c.user, null, invIn(c.b)); log(c.user, "create", "invoice", i); if (c.b.issue) money.issue(c.user, i); broadcast("money"); return { id: i }; }));
-  on("PUT", "/api/invoices/:id", "money", (c) => tx(() => { const i = money.saveInvoice(c.user, id(c), invIn(c.b)); if (c.b.issue) money.issue(c.user, i); broadcast("money"); return { id: i }; }));
+  on("PUT", "/api/invoices/:id", "money", (c) => tx(() => { if (c.b.v && row("invoices", id(c)).status === "draft" && c.b.v !== draftVer(id(c))) throw fail(409, "عدّل شخص آخر هذه المسودة وأنت تكتب. أغلقها وافتحها من جديد حتى لا يضيع تعديله.|Someone else changed this draft while you were typing. Close it and open it again so their change isn't lost."); const i = money.saveInvoice(c.user, id(c), invIn(c.b)); if (c.b.issue) money.issue(c.user, i); broadcast("money"); return { id: i }; }));
   on("POST", "/api/invoices/:id/issue", "money", (c) => { const i = money.issue(c.user, id(c)); broadcast("money"); return { number: i.number }; });
   on("POST", "/api/invoices/:id/void", "money", (c) => { money.voidInvoice(c.user, id(c), why(c.b)); broadcast("money"); return {}; });
   on("POST", "/api/invoices/:id/correct", "money", (c) => { const i = money.correct(c.user, id(c), why(c.b)); broadcast("money"); return { id: i }; });
@@ -391,7 +410,7 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   on("POST", "/api/payments", "money", (c) => { const p = money.pay(c.user, { client_id: client(c.b.client_id), invoice_id: V.int(c.b.invoice_id, "الفاتورة / Invoice", { req: false }), holder_id: holder(c.b.holder_id, "استلمها / Received by"), date: date(c.b), note: note(c.b), amount: c.b.amount, currency: c.b.currency, rate: c.b.rate, via: c.b.via }); broadcast("money"); return { id: p.id, number: p.number, token: p.token }; });
   on("POST", "/api/payments/:id/void", "money", (c) => { money.voidPayment(c.user, id(c), why(c.b)); broadcast("money"); return {}; });
   on("GET", "/api/expenses/:month", "money", (c) => ({ cash: money.cash(), checks: daily.checks(V.month(c.p.month, "month")), repeats: daily.repeats(), due: daily.repeatsDue(), rows: all("SELECT e.*, c.name client, o.name outside FROM expenses e LEFT JOIN clients c ON c.id=e.client_id LEFT JOIN outsiders o ON o.id=e.out_id WHERE e.date LIKE ? ORDER BY e.date DESC,e.id DESC", V.month(c.p.month, "month") + "-%"), transfers: all("SELECT * FROM transfers WHERE date LIKE ? ORDER BY date DESC,id DESC", c.p.month + "-%") }));
-  on("POST", "/api/expenses", "money", (c) => tx(() => { const cat = V.one(c.b.category, CATS, "النوع / Type"), people = cat === "salary" || cat === "draw"; const m = money.inUsd(c.b), i = insert("expenses", { date: date(c.b), category: cat, ...m, via: money.viaOf(c.b.via), client_id: people ? null : client(c.b.client_id, { req: false }), payee_id: people ? person(c.b.payee_id, "لمين / Paid to") : null, for_month: cat === "salary" && c.b.for_month ? V.month(c.b.for_month, "الشهر / Month") : null, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() }); if (c.b.repeat_id) daily.recorded(c.b.repeat_id, c.b.repeat_month, i); if (m.currency === "SYP") money.newRate(); log(c.user, "create", "expense", i, `${cat} $${(m.usd / 100).toFixed(2)}`); broadcast("money"); return { id: i }; }));
+  on("POST", "/api/expenses", "money", (c) => tx(() => { const cat = V.one(c.b.category, CATS, "النوع / Type"), people = cat === "salary" || cat === "draw"; const m = money.inUsd(c.b), i = insert("expenses", { date: date(c.b), category: cat, ...m, via: money.viaOf(c.b.via), client_id: people ? null : client(c.b.client_id, { req: false }), payee_id: people ? person(c.b.payee_id, "لمين / Paid to") : null, for_month: cat === "salary" && c.b.for_month ? V.month(c.b.for_month, "الشهر / Month") : c.b.repeat_id && c.b.repeat_month ? V.month(c.b.repeat_month, "الشهر / Month") : null, holder_id: holder(c.b.holder_id, "دُفعت من / Paid by"), note: note(c.b), created_by: c.user.id, created_at: iso() }); if (c.b.repeat_id) daily.recorded(c.b.repeat_id, c.b.repeat_month, i); if (m.currency === "SYP") money.newRate(); log(c.user, "create", "expense", i, `${cat} $${(m.usd / 100).toFixed(2)}`); broadcast("money"); return { id: i }; }));
   on("POST", "/api/expenses/:id/void", "money", (c) => { const e = row("expenses", id(c)); update("expenses", e.id, { void: 1 }); money.newRate(); log(c.user, "void", "expense", e.id, `$${(e.usd / 100).toFixed(2)}`); broadcast("money"); return {}; });
   on("POST", "/api/transfers", "money", (c) => { const from = holder(c.b.from_id, "من / From", true), to = holder(c.b.to_id, "إلى / To"); const via = money.viaOf(c.b.via), via_to = c.b.via_to ? money.viaOf(c.b.via_to) : via; if (from === to && via === via_to) throw bad("اختر شخصين مختلفين", "Choose two different people"); const i = insert("transfers", { date: date(c.b), from_id: from, to_id: to, via, via_to, ...money.inUsd(c.b), note: note(c.b), created_by: c.user.id, created_at: iso() }); log(c.user, "create", "transfer", i); broadcast("money"); return { id: i }; });
   on("POST", "/api/transfers/:id/void", "money", (c) => { const t = row("transfers", id(c)); update("transfers", t.id, { void: 1 }); log(c.user, "void", "transfer", t.id); broadcast("money"); return {}; });
@@ -412,33 +431,36 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   on("PUT", "/api/proposals/:id", "prices", (c) => tx(() => saveProp(c, id(c))));
   on("DELETE", "/api/proposals/:id", "prices", (c) => { const p = row("proposals", id(c)); if (p.status !== "draft") throw bad("تُحذف المسودات فقط", "Only drafts can be deleted"); run("DELETE FROM proposals WHERE id=?", p.id); if (p.ask_id && !one("SELECT 1 FROM proposals WHERE ask_id=?", p.ask_id)) { run("UPDATE asks SET status='new' WHERE id=? AND status='offer'", p.ask_id); broadcast("asks"); } broadcast("proposals"); return {}; });
   on("POST", "/api/proposals/:id/send", "prices", (c) => tx(() => { const p = row("proposals", id(c)); if (p.total <= 0) throw bad("المجموع صفر", "The total is zero"); if (p.status === "draft") { update("proposals", p.id, { status: "sent", number: money.number("PRO"), sent_at: iso() }); log(c.user, "send", "proposal", p.id, p.to_name); broadcast("proposals"); } return prop(p.id); }));
-  on("POST", "/api/proposals/:id/reject", "prices", (c) => { const p = row("proposals", id(c)); if (p.status !== "sent") throw bad("العرض ليس بانتظار جواب", "This proposal isn't waiting for an answer"); update("proposals", p.id, { status: "rejected" }); log(c.user, "reject", "proposal", p.id, p.to_name); broadcast("proposals"); return {}; });
+  on("POST", "/api/proposals/:id/reject", "prices", (c) => { const p = row("proposals", id(c)); if (p.status !== "sent") throw bad("العرض ليس بانتظار جواب", "This proposal isn't waiting for an answer");
+    const k = deals.forOffer(p.id); if (k && k.status === "signed") throw bad("الزبون وقّع عقد هذا العرض. ابدأ العمل، أو ألغِ العقد أولاً.", "The client signed the contract of this offer. Start the work, or cancel the contract first."); if (k && k.status === "sent") deals.cancel(c.user, k.id);
+    update("proposals", p.id, { status: "rejected" }); log(c.user, "reject", "proposal", p.id, p.to_name); broadcast("proposals"); return {}; });
   // accepted: the client, the first invoice (as a draft) and the tasks are made from the same lines
-  const accept = (u, i) => tx(() => {
-    const p = prop(i), t = local(); if (p.status !== "sent") throw bad("العرض ليس بانتظار جواب", "This proposal isn't waiting for an answer");
+  const accept = (u, i, from = null) => tx(() => {
+    const p = prop(i), t = local(), m0 = from && from.slice(0, 7) > t.month ? from.slice(0, 7) : t.month, due0 = addDays(m0 > t.month ? from : t.date, db.settings().due_days);   // a contract that starts later is billed from its own month
+    if (p.status !== "sent") throw bad("العرض ليس بانتظار جواب", "This proposal isn't waiting for an answer");
     const single = p.monthly ? p.lines.filter((l) => l.once) : [], fee = Math.max(0, p.total - single.reduce((a, l) => a + l.qty * l.price, 0));   // work paid once is not part of the monthly fee
-    let cid = p.client_id; const count = (k) => p.lines.filter((l) => l.kind === k && !l.once).reduce((a, l) => a + l.qty, 0), pk = p.package_id && one("SELECT * FROM packages WHERE id=?", p.package_id);
+    let cid = p.client_id || (p.ask_id && (one("SELECT client_id c FROM asks WHERE id=?", p.ask_id) || {}).c) || null; const count = (k) => p.lines.filter((l) => l.kind === k && !l.once).reduce((a, l) => a + l.qty, 0), pk = p.package_id && one("SELECT * FROM packages WHERE id=?", p.package_id);
     if (!cid) cid = newClient(u, { name: p.to_name, phone: p.phone, lang: p.lang });
     // the draft of this month: only its package line is replaced, what was added by hand stays
-    const now = p.monthly && one("SELECT * FROM invoices WHERE client_id=? AND month=? AND status<>'void'", cid, t.month), old = now && now.status === "draft" ? all("SELECT descr,qty,price,charge_id FROM invoice_lines WHERE invoice_id=? ORDER BY pos", now.id) : [];
-    const was = row("clients", cid), pack = old.findIndex((l) => !l.charge_id && l.descr === money.packLine(was, t.month)), at = pack >= 0 ? pack : old.findIndex((l) => !l.charge_id && l.qty === 1 && l.price === was.fee);
+    const now = p.monthly && one("SELECT * FROM invoices WHERE client_id=? AND month=? AND status<>'void'", cid, m0), old = now && now.status === "draft" ? all("SELECT descr,qty,price,charge_id FROM invoice_lines WHERE invoice_id=? ORDER BY pos", now.id) : [];
+    const was = row("clients", cid), pack = old.findIndex((l) => !l.charge_id && l.descr === money.packLine(was, m0)), at = pack >= 0 ? pack : old.findIndex((l) => !l.charge_id && l.qty === 1 && l.price === was.fee);
     if (p.monthly) update("clients", cid, { fee, package_id: p.package_id, active: 1, ...(pk ? { posts: pk.posts, reels: pk.reels, stories: pk.stories, shoots: pk.shoots } : { posts: count("post"), reels: count("reel"), stories: Math.ceil(count("story") / 4) }) });   // stories are counted per week
     // a month is billed once: a draft of this month takes the new price, an issued one stays and the new price starts next month
     const ls = p.lines.map(({ descr, qty, price }) => ({ descr, qty, price, charge_id: null }));
     let inv = null;
-    if (!now) inv = money.saveInvoice(u, null, { client_id: cid, lines: ls, discount: p.discount, due: addDays(t.date, db.settings().due_days), month: p.monthly ? t.month : null });
+    if (!now) inv = money.saveInvoice(u, null, { client_id: cid, lines: ls, discount: p.discount, due: due0, month: p.monthly ? m0 : null });
     else if (at >= 0) inv = money.saveInvoice(u, now.id, { client_id: cid, lines: [...ls, ...old.filter((_, k) => k !== at)], discount: p.discount + now.discount, due: now.due, notes: now.notes });
     // this month was already issued: work paid once still needs its own invoice
-    else if (single.length) inv = money.saveInvoice(u, null, { client_id: cid, lines: single.map(({ descr, qty, price }) => ({ descr, qty, price, charge_id: null })), due: addDays(t.date, db.settings().due_days) });
+    else if (single.length) inv = money.saveInvoice(u, null, { client_id: cid, lines: single.map(({ descr, qty, price }) => ({ descr, qty, price, charge_id: null })), due: due0 });
     const check = now && now.status === "draft" && at < 0 ? now.id : null;   // changed by hand beyond recognition: a person has to look
     let made = 0; for (const l of p.monthly ? single : p.lines) if (["post", "reel", "story", "design", "print"].includes(l.kind)) for (let i = 1; i <= Math.min(l.qty, l.kind === "print" ? 1 : 30); i++) { const tid = insert("tasks", { title: l.qty > 1 && l.kind !== "print" ? `${l.descr} ${i}`.slice(0, 160) : l.descr.slice(0, 160), kind: l.kind, client_id: cid, assignee_id: u.id, due: addDays(t.date, 7), in_package: 0, created_by: u.id, created_at: iso() }); log(u, "from-proposal", "task", tid); made++; }
     // a monthly package starts with its plan: this month if enough of it is left, otherwise the next
-    let plan = ""; if (p.monthly) { const m = Number(t.date.slice(8)) <= monthDays(t.month) - 8 ? t.month : addMonths(t.month, 1); try { if (makePlan(u, m, cid).made) plan = m; } catch (e) { if (!e.status) throw e; } }
+    let plan = ""; if (p.monthly) { const m = m0 > t.month ? m0 : Number(t.date.slice(8)) <= monthDays(t.month) - 8 ? t.month : addMonths(t.month, 1); try { if (makePlan(u, m, cid).made) plan = m; } catch (e) { if (!e.status) throw e; } }
     update("proposals", p.id, { status: "accepted", client_id: cid, invoice_id: inv }); run("UPDATE leads SET status='won', client_id=? WHERE status='proposal' AND name=?", cid, p.to_name);
     run("UPDATE contracts SET client_id=? WHERE proposal_id=?", cid, p.id); if (p.ask_id) run("UPDATE asks SET status='client', client_id=? WHERE id=?", cid, p.ask_id);
     log(u, "accept", "proposal", p.id, p.to_name); for (const x of ["proposals", "money", "tasks", "clients", "asks"]) broadcast(x); return { client_id: cid, invoice_id: inv, tasks: made, check, plan };
   });
-  on("POST", "/api/proposals/:id/accept", "prices", (c) => accept(c.user, id(c)));
+  on("POST", "/api/proposals/:id/accept", "prices", (c) => tx(() => { const k = deals.signed(id(c)), r = accept(c.user, id(c), k && k.starts); if (k) deals.dates(k, r.client_id); return r; }));
 
   /* ---- documents ---- */
   function doc(kind, x){
@@ -592,12 +614,12 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   const cheer = cheerRoutes({ on, db, notes, broadcast, T, h: { id, row, person, can, no } });
   const notebook = noteRoutes({ on, db, notes, broadcast, h: { id, row, person, can, nf, no, MIME } });
   const people = peopleRoutes({ on, db, broadcast, cheer, notebook, h: { id, row, can, nf, names, MIME, roleName } });
-  const cal = calendarRoutes({ on, db, notes, broadcast, render: calendarPage, print: { sheet, image }, h: { id, row, client, person, nf, usedIn, portal, rateMonth, aspects, mayPublish: (...a) => daily.mayPublish(...a) } });
+  const cal = calendarRoutes({ on, db, notes, broadcast, render: calendarPage, print: { sheet, image }, h: { id, row, client, person, nf, usedIn, portal, rateMonth, aspects, ver, sameAs, mayPublish: (...a) => daily.mayPublish(...a) } });
   const sessions = sessionRoutes({ on, db, money, notes, access, broadcast, h: { row, can, no, nf, shoot, shootsOut, holder, date, note, setPay } });
   const daily = dailyRoutes({ on, db, money, broadcast, h: { id, row, can, no, tasks, shootsOut, stepLines, person, KINDS, CATS } });
   aheadRoutes({ on, db, money, daily }); writerRoutes({ on, db, leads, h: { row, can, client } });
   const start = startRoutes({ on, db, notes, broadcast, h: { row, id, newClient, starter } });
-  const call = sheetRoutes({ on, db, notes, broadcast, h: { row, id, can, no, nf, shoot, portal, cname } });
+  const call = sheetRoutes({ on, db, notes, broadcast, h: { row, id, can, no, nf, shoot, portal, cname, ver, sameAs } });
   const deals = contractRoutes({ on, db, money, notes, broadcast, h: { row, id, client, newClient, accept, who: access.who } }), follow = followRoutes({ on, db, broadcast, h: { row, id, can, no } });
   const round = roundRoutes({ on, db, money, broadcast, h: { row, tasks, shootsOut, usedIn, doneIn, rate, repeatsDue: () => daily.repeatsDue(), can, lateCount: (u) => daily.lateCount(u), toConfirm: () => sessions.toConfirm() } });
   return Object.assign(R, { team: T, plan: makePlan, daily, start, follow });

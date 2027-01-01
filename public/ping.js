@@ -28,7 +28,7 @@ export function ping(d, later) {
   box.classList.add("on"); seat();
   clearTimeout(hide); hide = setTimeout(shutPing, 7000); if (!quiet()) ring();
 }
-let last = -1;
-export function badge() { const n = S.boot ? (S.boot.chat || 0) + (S.boot.unread || 0) : 0; if (n === last) return; last = n; try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch {} }
+// written every time: while the app was away the phone's own notification may have changed the number
+export function badge() { const n = S.boot ? (S.boot.chat || 0) + (S.boot.unread || 0) : 0; try { if (navigator.setAppBadge) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {}); } catch {} }
 /* you read the chat: its notification on the phone goes away too */
 export const readPing = (url) => { const w = navigator.serviceWorker && navigator.serviceWorker.controller; if (w) w.postMessage({ read: url }); const a = on() && box.querySelector("a"); if (a && a.getAttribute("href") === url) shutPing(); };

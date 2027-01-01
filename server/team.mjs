@@ -45,10 +45,12 @@ export function teamRoutes({ on, db, money, notes, leads, broadcast, pdf, render
   });
   notes.count.chat = (i) => unread({ id: i });
   /* muted means quiet, in every chat. Only a message with your name still rings */
+  // the whole name: "@Sami" is not a word to Sam
+  const called = (t, n) => { t = t.toLowerCase(); n = "@" + String(n || "").toLowerCase(); for (let i = t.indexOf(n); n.length > 1 && i >= 0; i = t.indexOf(n, i + 1)) if (!/^[\p{L}\p{N}]/u.test(t.slice(i + n.length))) return true; return false; };
   function push(u, ch, m, extra = ["", ""]){
     const all2 = /@(all|الكل)(\s|$)/i.test(m.body), two = ch.kind === "direct";
     for (const x of members(ch)) {
-      if (x === u.id) continue; const p = row("users", x), named = !two && (all2 || m.body.includes("@" + p.name_ar) || m.body.toLowerCase().includes("@" + p.name_en.toLowerCase()));
+      if (x === u.id) continue; const p = row("users", x), named = !two && (all2 || called(m.body, p.name_ar) || called(m.body, p.name_en));
       if (!named && readOf(p, ch.id).muted) continue;
       const say = (name, text, at) => two ? [name, text] : [ch.name, `${name}${named ? at : ""}: ${text}`];
       notes.push([x], { ar: say(u.name_ar, (m.body || extra[0]).slice(0, 160), " ذكرك"), en: say(u.name_en, (m.body || extra[1]).slice(0, 160), " mentioned you") }, `#/chat/${ch.id}`, `chat${ch.id}`, { from: u.id, ttl: 24 });
@@ -105,7 +107,7 @@ export function teamRoutes({ on, db, money, notes, leads, broadcast, pdf, render
   on("GET", "/api/reports/member/:id/:month", "staff", (c) => { const u = row("users", id(c)); if (!can(c.user, "team") && u.id !== c.user.id) throw no(); return memberReport(u.id, V.month(c.p.month, "month"), true); });
   function clientReport(x, m){
     const r = one("SELECT * FROM ratings WHERE client_id=? AND month=?", x.id, m), n = one("SELECT summary,followers,reach,engagement FROM report_notes WHERE client_id=? AND month=?", x.id, m) || { summary: "", followers: null, reach: null, engagement: null };
-    const items = all("SELECT title,kind,first_done done_at FROM tasks WHERE client_id=? AND stage=4 AND deleted=0 AND substr(first_done,1,7)=? ORDER BY first_done,id", x.id, m), n1 = doneIn(x.id, m);   // the package is counted the same way as on the client's page
+    const items = all("SELECT title,kind,first_done done_at FROM tasks WHERE client_id=?1 AND stage=4 AND deleted=0 AND CASE WHEN in_package=1 THEN substr(due,1,7) ELSE substr(first_done,1,7) END=?2 ORDER BY first_done,id", x.id, m), n1 = doneIn(x.id, m);   // the package is counted the same way as on the client's page
     return { kind: "report", client: x.name, client_id: x.id, month: m, quota: { posts: x.posts, reels: x.reels, shoots: x.shoots }, done: { posts: n1.posts, reels: n1.reels, shoots: n1.shoots }, rating: r ? rate(r) : null, note: n, items, next: all("SELECT date,title FROM shoots WHERE client_id=? AND status='planned' AND date>=? ORDER BY date LIMIT 5", x.id, local().date) };
   }
   on("GET", "/api/reports/clients/:month", "clients", (c) => { const m = V.month(c.p.month, "month"); return all("SELECT * FROM clients WHERE active=1 ORDER BY name").map((x) => { const r = clientReport(x, m); return { ...r, items: r.items.length }; }); });

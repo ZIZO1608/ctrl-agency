@@ -26,6 +26,7 @@ export function dailyRoutes({ on, db, money, broadcast, h }){
 
   /* ---- counting the cash: each person confirms what they really hold; the difference is recorded, never counted as profit or loss ---- */
   const amt = (v, n) => V.cents(v, n, { min: -1e11, max: 1e11 });
+  on("GET", "/api/cash/mine", "money", (c) => { const h = money.heldBy(c.user.id); return { cash: { usd: h.USD, syp: h.SYP }, sham: { usd: h.sham_usd, syp: h.sham_syp } }; });
   on("POST", "/api/cash/check", "money", (c) => tx(() => {
     const u = c.user, b = c.b, via = money.viaOf(b.via), all1 = money.heldBy(u.id), has = via === "sham" ? { USD: all1.sham_usd, SYP: all1.sham_syp } : all1, now = { USD: amt(b.usd, "دولار / Dollars"), SYP: amt(b.syp, "ليرة / Pounds") };
     if (amt(b.was_usd, "was") !== has.USD || amt(b.was_syp, "was") !== has.SYP) throw fail(409, "تغيّر الرصيد قبل قليل. راجع المبلغ ثم أكّد.|The balance just changed. Check the amount, then confirm.");

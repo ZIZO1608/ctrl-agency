@@ -38,5 +38,7 @@ export function makePay(db){
     ...db.all("SELECT * FROM users ORDER BY active DESC, id").filter((u) => u.rate_shoot || (u.active && u.jobs.includes("photographer")) || db.one("SELECT 1 FROM shoot_crew WHERE user_id=?1 AND fee>0 UNION SELECT 1 FROM expenses WHERE sessions=1 AND void=0 AND payee_id=?1", u.id)).map((u) => ({ key: `u${u.id}`, user_id: u.id, name: "", phone: u.phone, rate: u.rate_shoot, active: u.active })),
     ...db.all("SELECT * FROM outsiders ORDER BY active DESC, id").map((o) => ({ key: `o${o.id}`, out_id: o.id, name: o.name, phone: o.phone, rate: o.rate, active: o.active }))];
   const owed = () => { let usd = 0, n = 0; for (const p of people()) { const b = book(p.key); usd += b.owed; n += b.waiting; } return { usd, n }; };
-  return { rates, split, book, month, outside, people, owed };
+  // sessions from before a month that are still not paid
+  const before = (m) => people().reduce((a, p) => a + book(p.key).rows.reduce((n, r) => n + (r.month < m ? r.fee - r.paid : 0), 0), 0);
+  return { rates, split, book, month, outside, people, owed, before };
 }

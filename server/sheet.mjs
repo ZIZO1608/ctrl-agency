@@ -12,7 +12,7 @@ const mins = (x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3)), hhmm = (m) 
 export const lines = (s) => [...new Set(String(s || "").split("\n").map((x) => x.replace(/^\s*(?:[-*•]|\d{1,2}[.)-])\s+/, "").trim()).filter(Boolean))];
 
 export function sheetRoutes({ on, db, notes, broadcast, h }){
-  const { all, one, run, tx, insert, update, log } = db, { row, id, can, no, nf, shoot, portal, cname } = h;
+  const { all, one, run, tx, insert, update, log } = db, { row, id, can, no, nf, shoot, portal, cname, ver, sameAs } = h;
   const pics = (s) => all("SELECT id,name,mime,user_id FROM files WHERE shoot_id=? ORDER BY id", s), links = (s) => all("SELECT id,url,title FROM shoot_links WHERE shoot_id=? ORDER BY id", s);
   const shots = (s) => { const t = new Map(all("SELECT text,user_id FROM shoot_shots WHERE shoot_id=?", s.id).map((x) => [x.text, x.user_id])); return lines(s.shots).map((text) => ({ text, done: t.has(text), by: t.get(text) ?? null })); };
   const people = (s, full) => [
@@ -72,11 +72,12 @@ export function sheetRoutes({ on, db, notes, broadcast, h }){
     if (s.date < local().date) throw bad("مضى موعد هذا التصوير", "This shoot's day has passed"); if (!lines(s.shots).length && !pics(s.id).length && !links(s.id).length) throw bad("أضف اللقطات أو الصور أولاً", "Add the shots or some pictures first");
     if (s.board !== "ok") update("shoots", s.id, { board: "sent", board_at: iso(), board_seen: null, board_note: "" }); log(c.user, "send", "shoot", s.id, `${cname(s.client_id)}: shots`); broadcast("shoots"); return { token: row("clients", s.client_id).portal };
   }));
-  const boards = (x) => all("SELECT * FROM shoots WHERE client_id=? AND status='planned' AND board<>'' AND date>=? ORDER BY date,start", x.id, local().date).map((s) => ({ id: s.id, title: s.title, date: s.date, start: s.start, end: s.end, place: s.place, state: s.board, note: s.board_note, shots: lines(s.shots), pics: pics(s.id).map(({ id, name }) => ({ id, name })), links: links(s.id) }));
+  const boards = (x) => all("SELECT * FROM shoots WHERE client_id=? AND status='planned' AND board<>'' AND date>=? ORDER BY date,start", x.id, local().date).map((s) => ({ id: s.id, title: s.title, date: s.date, start: s.start, end: s.end, place: s.place, state: s.board, note: s.board_note, shots: lines(s.shots), pics: pics(s.id).map(({ id, name }) => ({ id, name })), links: links(s.id), v: boardVer(s) }));
+  const boardVer = (s) => ver(s.title, s.date, s.start, s.place, s.shots, pics(s.id).map((x) => x.id), links(s.id).map((x) => x.url));
   const mine = (c) => { const x = portal(c), s = one("SELECT * FROM shoots WHERE id=? AND client_id=? AND status='planned' AND board<>'' AND date>=?", id(c), x.id, local().date); if (!s) throw fail(409, "تغيّر هذا التصوير، افتحوا الصفحة من جديد|This shoot changed, please open the page again"); return s; };
   on("POST", "/api/p/:token/boards/:id/seen", "open", (c) => { const s = mine(c); if (!c.user && !s.board_seen) { update("shoots", s.id, { board_seen: iso() }); broadcast("shoots"); } return {}; });
   on("POST", "/api/p/:token/boards/:id", "open", (c) => tx(() => {
-    const s = mine(c), yes = V.one(c.b.say, ["ok", "change"], "say") === "ok", note = yes ? "" : V.str(c.b.note, "ما المطلوب تعديله / What to change", { max: 2000, req: true }); if (yes && s.board === "ok") return {};
+    const s = mine(c), yes = V.one(c.b.say, ["ok", "change"], "say") === "ok", note = yes ? "" : V.str(c.b.note, "ما المطلوب تعديله / What to change", { max: 2000, req: true }); if (yes && s.board === "ok") return {}; if (yes) sameAs(c, boardVer(s));
     update("shoots", s.id, { board: yes ? "ok" : "change", board_note: note, board_seen: s.board_seen || iso() }); log(null, yes ? "approve" : "change", "shoot", s.id, `${cname(s.client_id)}${note ? `: ${note}` : ""}`); const w = when(s);
     notes.notify([...new Set([...notes.who("shoots"), ...(yes ? crewIds(s.id) : [])])], yes ? { ar: ["الزبون وافق على اللقطات", w.ar], en: ["The client approved the shots", w.en] } : { ar: ["الزبون يريد تعديل اللقطات", `${w.ar}: ${note}`.slice(0, 200)], en: ["The client wants other shots", `${w.en}: ${note}`.slice(0, 200)] }, `#/shoot/${s.id}`); broadcast("shoots"); return {};
   }));

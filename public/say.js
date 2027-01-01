@@ -20,6 +20,7 @@ function amount(words) {
     for (; j < words.length; j++) {
       let w = words[j]; const num = /^\d[\d,]*(\.\d+)?$/.test(w); if (any && w.length > 2 && w[0] === "و" && !(w in W)) w = w.slice(1); else if (any && w === "and") continue; if (!any && w[0] === "ب" && (w.slice(1) in W || w.slice(1) in BIG)) w = w.slice(1);
       if (num) { if (digits) break; const v = Number(w.replace(/,/g, "")); part += v; any = digits = true; }
+      else if (w in HALF && !any && words[j + 1] in BIG) { part = HALF[w]; any = word = true; }   // "نص مليون"
       else if (w in BIG) { if (!any && w !== "الف" && w !== "مليون") break; if (w === "hundred") part = (part || 1) * 100; else { total += (part || 1) * BIG[w]; part = 0; big = BIG[w]; } any = word = true; digits = false; }
       else if (w in W) { if (digits) break; part += W[w]; any = word = true; }
       else if (w in HALF && any) { if (big && !part) total += big * HALF[w]; else part += HALF[w]; }
@@ -44,7 +45,7 @@ const bare = (w) => w.replace(/^(وال|بال|لل|ال|لـ|ل|ب|ع|و)(?=[\u
 export function understand(text, { clients = [], team = [], me = 0, today, rate = 0 }) {
   // two zeros were taken off the pound in 2026: a taxi is 500 now, not 50,000. Without a currency word the size decides, and the form shows it
   const many = rate > 0 && rate < 2000 ? 200 : 2000;
-  const p = plain(text).replace(/\$/g, " $ ").replace(/(\d)([a-z\u0600-\u06ff])/g, "$1 $2").replace(/([\u0600-\u06ff])(\d)/g, "$1 $2").replace(/[،؛:!?؟()"'«»]/g, " ").replace(/,(?!\d{3})/g, " ").replace(/\.(?!\d)/g, " "), sham = /(^|\s)(?:(?:[بعل]|عال|بال|ال)?شام\s?كاش|sham\s?cash)(?=\s|$)/, via = sham.test(p) ? "sham" : "cash", words = p.replace(sham, " ").split(/\s+/).filter(Boolean); if (!words.length) return null;
+  const p = plain(text).replace(/(^|[^\d.,])([1-9]\d{0,2}(?:\.\d{3})+)(?![\d.])/g, (_, a, n) => a + n.replace(/\./g, "")).replace(/\$/g, " $ ").replace(/(\d)([a-z\u0600-\u06ff])/g, "$1 $2").replace(/([\u0600-\u06ff])(\d)/g, "$1 $2").replace(/[،؛:!?؟()"'«»]/g, " ").replace(/,(?!\d{3})/g, " ").replace(/\.(?!\d)/g, " "), sham = /(^|\s)(?:(?:[بعل]|عال|بال|ال)?شام\s?كاش|sham\s?cash)(?=\s|$)/, via = sham.test(p) ? "sham" : "cash", words = p.replace(sham, " ").split(/\s+/).filter(Boolean); if (!words.length) return null;
   const a = amount(words), rest = words.filter((_, i) => !a || i < a.from || i >= a.to), has = (re) => rest.some((w) => re.test(w) || re.test(bare(w))), strict = (re) => rest.some((w) => re.test(w));
   // the longest name that is really in the sentence
   const flat = ` ${words.join(" ")} `, split = ` ${words.map(bare).join(" ")} `, find = (l) => { let hit = null; for (const [id, ...names] of l) for (const n of names) { const k = plain(n).replace(/[^a-z0-9\u0600-\u06ff]+/g, " ").trim(); if (k.length < 2) continue; for (const x of new Set([k, k.split(" ").map(bare).join(" ")])) for (const f of [flat, split]) { const at = f.indexOf(` ${x} `); if (at >= 0 && (!hit || x.length > hit.len)) hit = { id, len: x.length, at: f.slice(0, at).trim().split(" ").filter(Boolean).length }; } } return hit; };

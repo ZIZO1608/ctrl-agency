@@ -13,6 +13,10 @@ export function local(at = new Date()){
   const p = Object.fromEntries(partsFmt.formatToParts(at).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, month: `${p.year}-${p.month}` };
 }
+// digits from an Arabic or Persian keyboard, as 0-9
+export const latin = (s) => String(s).replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (x) => String(x.charCodeAt(0) & 15));
+// a task back from "on hold" gets the days it waited, and is never late the moment it returns
+export const waited = (t, d) => (t.hold && t.hold_on && t.due <= d ? [d, addDays(t.due, Math.round((Date.parse(d) - Date.parse(t.hold_on)) / 864e5))].sort()[1] : t.due);
 export const addDays = (d, n) => { const x = new Date(d + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 export const addMonths = (m, n) => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7); };
 export const monthDays = (m) => { const [y, mo] = m.split("-").map(Number); return new Date(Date.UTC(y, mo, 0)).getUTCDate(); };
@@ -68,7 +72,7 @@ export const V = {
     return u.href;
   },
   email(v, n){ v = V.str(v, n, { max: 200 }).toLowerCase(); if (v && !/^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/.test(v)) throw wrong(n); return v; },
-  phone(v, n){ v = V.str(v, n, { max: 40 }); if (v && !/^[+\d][\d\s().-]{5,}$/.test(v)) throw wrong(n); return v; }
+  phone(v, n){ v = latin(V.str(v, n, { max: 40 })); if (v && !/^[+\d][\d\s().-]{5,}$/.test(v)) throw wrong(n); return v; }
 };
 
 /* when a piece was handed in: the last move before management accepted it, if that move was "sent for review", or else the moment it was accepted. Something sent early, returned and never sent again was not handed in early, and waiting for the client never counts */

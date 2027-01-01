@@ -19,18 +19,25 @@ export function makeJobs(db, { notify, who }, money, broadcast){
     if (api.team) api.team.check(now.getTime());
     const s = db.settings(), t = local(now), m = mins(t.time), open = mins(s.morning);
     // when only a photographer from outside goes, whoever plans the shoots gets the reminder
-    const crew = (id) => { const l = db.all("SELECT user_id FROM shoot_crew WHERE shoot_id=?", id).map((x) => x.user_id); return l.length ? l : who("shoots"); };
+    const going = (id) => db.all("SELECT k.user_id, k.arrive FROM shoot_crew k JOIN users u ON u.id=k.user_id WHERE k.shoot_id=? AND u.active=1", id), crew = (id) => { const l = going(id).map((x) => x.user_id); return l.length ? l : who("shoots"); };
     if (m >= open && m < open + 180) for (const u of db.all("SELECT id FROM users WHERE active=1")) once(`day:${t.date}:${u.id}`, () => {
-      const sh = db.all("SELECT s.*, c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, t.date);
+      const sh = db.all("SELECT s.*, k.arrive, c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, t.date);
       const n = db.one("SELECT COUNT(*) n FROM tasks WHERE deleted=0 AND assignee_id=? AND stage<2 AND hold IS NULL AND due<=?", u.id, t.date).n;
       if (!sh.length && !n) return;
-      const list = sh.map((x) => `${x.start} ${x.client}`).join(" · ");
-      notify([u.id], { ar: ["برنامج اليوم", [list && `تصوير: ${list}`, n && `مهام اليوم: ${n}`].filter(Boolean).join("\n")], en: ["Your day", [list && `Shoots: ${list}`, n && `Tasks for today: ${n}`].filter(Boolean).join("\n")] }, "#/today", "day");
+      const list = (at) => sh.map((x) => `${x.start} ${x.client}${x.arrive && x.arrive !== x.start ? ` (${at} ${x.arrive})` : ""}`).join(" · ");
+      notify([u.id], { ar: ["برنامج اليوم", [sh.length && `تصوير: ${list("الحضور")}`, n && `مهام اليوم: ${n}`].filter(Boolean).join("\n")], en: ["Your day", [sh.length && `Shoots: ${list("be there at")}`, n && `Tasks for today: ${n}`].filter(Boolean).join("\n")] }, "#/today", "day");
     });
     for (const x of db.all("SELECT s.*, c.name client FROM shoots s JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date=?", t.date)) {
-      const a = mins(x.leave_at || x.start), b = mins(x.end);
-      if (m >= a - s.before && m < a) once(`before:${x.id}:${x.date}:${x.leave_at || x.start}`, () => notify(crew(x.id), { ar: [`تصوير ${x.client} الساعة ${x.start}`, [x.leave_at && `الانطلاق ${x.leave_at}`, x.place].filter(Boolean).join("، ")], en: [`${x.client} shoot at ${x.start}`, [x.leave_at && `Leave at ${x.leave_at}`, x.place].filter(Boolean).join(", ")] }, `#/shoot/${x.id}`, `shoot${x.id}`));
+      const b = mins(x.end);
       if (m >= b + s.after) once(`after:${x.id}:${x.date}:${x.end}`, () => notify(crew(x.id), { ar: [`هل تم تصوير ${x.client}؟`, "افتح وأجب بنعم أو تأجّل"], en: [`Did the ${x.client} shoot happen?`, "Open and answer yes or postponed"] }, `#/shoot/${x.id}`, `shoot${x.id}`));
+    }
+    // before a shoot, everyone by their own time: when they arrive, or when the team leaves. Tomorrow is read too, for a shoot around midnight
+    const tom = addDays(t.date, 1);
+    for (const x of db.all("SELECT s.*, c.name client FROM shoots s JOIN clients c ON c.id=s.client_id WHERE s.status='planned' AND s.date IN (?,?)", t.date, tom)) {
+      const go = going(x.id); for (const k of go.length ? go : who("shoots").map((user_id) => ({ user_id }))) {
+        const own = k.arrive && k.arrive !== x.start ? k.arrive : "", at = [own || x.start, ...(x.leave_at && !(own > x.start) ? [x.leave_at] : [])].sort()[0], a = mins(at) + (x.date === tom ? 1440 : 0);
+        if (m >= a - s.before && m < a) once(`before:${x.id}:${x.date}:${at}:${k.user_id}`, () => notify([k.user_id], { ar: [`تصوير ${x.client} الساعة ${x.start}`, [own && `حضورك ${own}`, x.leave_at && `الانطلاق ${x.leave_at}`, x.place].filter(Boolean).join("، ")], en: [`${x.client} shoot at ${x.start}`, [own && `Be there at ${own}`, x.leave_at && `Leave at ${x.leave_at}`, x.place].filter(Boolean).join(", ")] }, `#/shoot/${x.id}`, `shoot${x.id}`));
+      }
     }
     // Saturday opens the week: what is late, and who should count the cash they hold
     if (weekday(t.date) === 6 && m >= open && m < open + 180) {
@@ -39,10 +46,10 @@ export function makeJobs(db, { notify, who }, money, broadcast){
       for (const u of who("money")) once(`cash:${t.date}:${u}`, () => { if (money.toCount(u, t.date)) notify([u], { ar: ["جرد الصندوق", "تأكد أن المبلغ عندك مطابق للنظام"], en: ["Count the cash", "Check that what you hold matches the system"] }, "#/today", "cash"); });
     }
     // the evening before: who shoots tomorrow, when and where
-    const eve = s.evening ? mins(s.evening) : -1, tom = addDays(t.date, 1);
+    const eve = s.evening ? mins(s.evening) : -1;
     if (eve >= 0 && m >= eve && m < eve + 120) for (const u of db.all("SELECT DISTINCT k.user_id id FROM shoot_crew k JOIN shoots s ON s.id=k.shoot_id JOIN users u ON u.id=k.user_id WHERE u.active=1 AND s.status='planned' AND s.date=?", tom)) once(`eve:${tom}:${u.id}`, () => {
-      const l = db.all("SELECT s.id,s.start,s.leave_at,s.place,c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, tom), text = (go) => l.map((x) => [`${x.start} ${x.client}`, x.place, x.leave_at && `${go} ${x.leave_at}`].filter(Boolean).join("، ")).join("\n");
-      notify([u.id], { ar: ["تصوير الغد", text("الانطلاق")], en: ["Tomorrow's shoots", text("leave at").replaceAll("،", ",")] }, `#/sheet/${tom}`, "eve");
+      const l = db.all("SELECT s.id,s.start,s.leave_at,s.place,k.arrive,c.name client FROM shoots s JOIN shoot_crew k ON k.shoot_id=s.id JOIN clients c ON c.id=s.client_id WHERE k.user_id=? AND s.date=? AND s.status='planned' ORDER BY s.start", u.id, tom), text = (go, at) => l.map((x) => [`${x.start} ${x.client}`, x.arrive && x.arrive !== x.start && `${at} ${x.arrive}`, x.place, x.leave_at && `${go} ${x.leave_at}`].filter(Boolean).join("، ")).join("\n");
+      notify([u.id], { ar: ["تصوير الغد", text("الانطلاق", "حضورك")], en: ["Tomorrow's shoots", text("leave at", "be there at").replaceAll("،", ",")] }, `#/sheet/${tom}`, "eve");
     });
     if (m >= open) {
       // a shoot that ended too late for "after" on its own day is asked about the next morning

@@ -147,6 +147,7 @@ export function makeMoney(db){
     for (const c of db.all("SELECT c.* FROM clients c WHERE c.active=1 AND c.fee>0")) {
       if (db.one("SELECT 1 FROM invoices WHERE client_id=? AND month=? AND status<>'void'", c.id, month)) continue;
       if (local(new Date(c.created_at)).month > month) continue;
+      if ((c.ends && c.ends < `${month}-01`) || (c.starts && c.starts > `${month}-31`)) continue;   // outside the agreement
       saveInvoice(u, null, { client_id: c.id, lines: [{ descr: packLine(c, month), qty: 1, price: c.fee }, ...chargeLines(c.id)], due: addDays(local().date, s.due_days), month }); n++;
     }
     return n;

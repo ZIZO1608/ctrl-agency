@@ -46,7 +46,7 @@ async function enter() {
   const st = await get("/state");
   if (st.setup) return doors("setup"); if (!st.user) { forget(); return doors("login"); };
   S.lang = st.user.lang; lang(); if (st.user.must_change) return doors("change");
-  await refresh.boot(); plain(false); $("view").className = "view"; live(); await start(); route(); resub(); try { if (sessionStorage.getItem("siteTour.run")) tourOn().catch(() => {}); } catch {}
+  await refresh.boot(); D.used = true; plain(false); $("view").className = "view"; live(); await start(); route(); resub(); try { if (sessionStorage.getItem("siteTour.run")) tourOn().catch(() => {}); } catch {}
 }
 
 /* a phone that already allowed notifications keeps getting them after a new login */

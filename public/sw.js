@@ -36,8 +36,8 @@ self.addEventListener("message", (e) => { if (e.data === "forget") e.waitUntil(c
 self.addEventListener("push", (e) => {
   let d = {}; try { d = e.data.json(); } catch {}
   e.waitUntil((async () => {
-    const url = d.url || "#/today", l = await self.clients.matchAll({ type: "window" }), here = l.find((w) => w.focused);
-    try { if (self.navigator.setAppBadge && d.n) await self.navigator.setAppBadge(d.n); } catch {}
+    const url = d.url || "#/today", l = await self.clients.matchAll({ type: "window" }), here = l.find((w) => w.focused && new URL(w.url).pathname === "/");   // a client's page on the screen is not the system
+    if (!here) try { if (self.navigator.setAppBadge && d.n) await self.navigator.setAppBadge(d.n); } catch {}
     // the system is on the screen: it shows the news itself. iPhones and Safari still want a notification for every message, so there it comes without sound
     if (here) { here.postMessage({ ping: d }); if (!/^(?!.*(Chrome|Chromium|Firefox|Edg)).*AppleWebKit/.test(self.navigator.userAgent)) return; }
     // several messages in one chat stay together in one notification, the newest last
