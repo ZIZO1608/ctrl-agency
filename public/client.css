@@ -23,3 +23,4 @@ body.cl{display:block;overflow:auto;height:auto;font-size:16px}html{height:auto}
 .stl{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--hs);color:var(--ink);border-radius:28px;padding:20px 24px;text-decoration:none;font-size:17px}.stl b{display:block;font:700 28px/1.4 var(--big);color:var(--h)}.stl i{flex:none;width:52px;height:52px;border-radius:50%;background:#fff;color:var(--h);display:grid;place-items:center}
 /* the look */
 #p .btn{--b:var(--btn)}#p .stick .btn.p{border-radius:28px}#p :is(.use,.rcard,.monh,.gat) .btn:not(.p){--b:#fff}.hd1 .logo{width:116px;height:42px}#p .use b{font-size:28px}.cli{border-inline-start-width:5px;border-radius:3px}
+#p [dir=auto]:not(input,textarea){text-align:left}[dir=rtl] #p [dir=auto]:not(input,textarea){text-align:right}#p .two{border:0;margin-bottom:0}

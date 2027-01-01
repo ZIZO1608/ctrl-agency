@@ -24,15 +24,17 @@ export const weekday = (d) => new Date(d + "T12:00:00Z").getUTCDay();
 export const mins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 
 /* input checks: nothing from the browser reaches the database without one of these */
-const missing = (n) => bad(`الحقل "${n}" مطلوب`, `"${n}" is required`);
-const wrong = (n) => bad(`القيمة غير صحيحة: ${n}`, `Not valid: ${n}`);
+// a field is named "عربي / English": each language gets its own half
+export const half = (n, i) => String(n).split(" / ")[i] ?? n;
+const missing = (n) => bad(`الحقل "${half(n, 0)}" مطلوب`, `"${half(n, 1)}" is required`);
+const wrong = (n) => bad(`القيمة غير صحيحة: ${half(n, 0)}`, `Not valid: ${half(n, 1)}`);
 export const V = {
   str(v, n, { max = 200, req = false } = {}){
     if (v === undefined || v === null) v = "";
     if (typeof v !== "string" && typeof v !== "number") throw wrong(n);
     v = String(v).replace(/\u0000/g, "").trim();
     if (!v) { if (req) throw missing(n); return ""; }
-    if (v.length > max) throw bad(`النص طويل جداً: ${n}`, `Too long: ${n}`);
+    if (v.length > max) throw bad(`النص طويل جداً: ${half(n, 0)}`, `Too long: ${half(n, 1)}`);
     return v;
   },
   int(v, n, { min = 0, max = 1e9, req = true, def = null } = {}){

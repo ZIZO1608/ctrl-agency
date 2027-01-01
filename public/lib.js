@@ -81,7 +81,7 @@ export const clock = (t) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-d
 export const stamp = (t) => { const d = new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Damascus" }); return `${d === today() ? "" : day(d) + " "}<bdi>${clock(t)}</bdi>`; };
 export const usd = (c) => (c < 0 ? "-$" : "$") + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
 export const m$ = (c) => `<bdi>${usd(c)}</bdi>`;
-export const cash = (cur, a) => `<bdi dir="ltr">${cur === "USD" ? usd(a) : (a / 100).toLocaleString("en-US")}</bdi>${cur === "USD" ? "" : " " + L("ل.س", "SYP")}`;
+export const cash = (cur, a) => `<bdi dir="ltr">${cur === "USD" ? usd(a) : (a / 100).toLocaleString("en-US")}</bdi>${cur === "USD" ? "" : "\u00a0" + L("ل.س", "SYP")}`;
 export const hrs = (h) => { const m = Math.round(h * 60); return `<bdi dir="ltr">${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}</bdi>`; };
 
 /* ---- names ---- */

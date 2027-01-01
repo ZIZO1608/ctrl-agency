@@ -87,7 +87,7 @@ hooks.net = (ok, at) => { const n = ok ? "" : at || "?"; if (n !== oldAt) { oldA
 function bars() {
   if (!S.boot) return; const t = S.boot.timer;
   $("bars").innerHTML = (oldAt ? `<div class="bar" role="status">${oldAt === "?" ? L("لا يوجد اتصال بالإنترنت.", "No internet connection.") : L(`الإنترنت ضعيف. هذه نسخة محفوظة، ${stamp(oldAt)}`, `Weak internet. This is a saved copy, ${stamp(oldAt)}`)} ${btn("again", "", L("تحديث", "Refresh"))}</div>` : "")
-    + (t ? `<div class="bar run ${t.asked ? "asked" : ""} ${t.paused ? "off" : ""}" ${t.asked ? 'role="alert"' : ""}>${icon(t.paused ? "pause" : "timer")}<a href="#/${t.task_id ? `task/${t.task_id}` : "time"}"><b>${t.asked ? L("هل ما زلت تعمل؟", "Still working?") : t.paused ? L("استراحة", "Paused") : ""}</b> ${esc(workName(t))}</a><a class="tk0" href="#/time" aria-label="${L("وقتي", "My time")}"><bdi class="tick" dir="ltr"></bdi></a>${controls(t)}</div>` : "");
+    + (t ? `<div class="bar run ${t.asked ? "asked" : ""} ${t.paused ? "off" : ""}" ${t.asked ? 'role="alert"' : ""}>${icon(t.paused ? "pause" : "timer")}<a dir="auto" href="#/${t.task_id ? `task/${t.task_id}` : "time"}"><b><bdi>${t.asked ? L("هل ما زلت تعمل؟", "Still working?") : t.paused ? L("استراحة", "Paused") : ""}</bdi></b> ${esc(workName(t))}</a><a class="tk0" href="#/time" aria-label="${L("وقتي", "My time")}"><bdi class="tick" dir="ltr"></bdi></a>${controls(t)}</div>` : "");
   tick();
 }
 // the clock shows today's time on this work. The browser tab shows it too, so it is seen from any other window
@@ -164,7 +164,7 @@ async function route() {
 }
 async function draw(top, live = false) {
   const pg = P[V.base], seq = ++V.seq, view = $("view"), soft = top && pg.soft && V.page === pg && V.data; V.page = pg; frame();
-  if (soft) top = false; else if (top) { S.vd = false; view.innerHTML = `<div class="wait" role="status"><span class="sr">${L("لحظة...", "Loading...")}</span><i></i><i></i><i></i></div>`; $("top").innerHTML = `<h1>${pg.title(V.args)}</h1>`; }
+  if (soft) top = false; else if (top) { V.data = null; S.vd = false; view.className = "view"; view.innerHTML = `<div class="wait" role="status"><span class="sr">${L("لحظة...", "Loading...")}</span><i></i><i></i><i></i></div>`; $("top").innerHTML = `<h1>${pg.title(V.args)}</h1>`; }
   try {
     const data = await pg.load(...V.args); if (seq !== V.seq || (live && S.vd)) return; V.data = data;
     // what you typed into a form on the page stays when something else on the page changes
@@ -234,7 +234,7 @@ $("dlg").addEventListener("cancel", (e) => { e.preventDefault(); if (!$("ask").o
 document.addEventListener("submit", (e) => {
   const f = e.target; if (!f.dataset.f) return; e.preventDefault(); const er = f.querySelector(".err"), b = f.querySelector("button.p") || f; if (er) er.hidden = true;
   const bad = [...f.elements].find((x) => x.willValidate && !x.checkValidity());
-  const show = (m, x) => { if (er) { er.textContent = m; er.hidden = false; } else toast(m); if (x) { x.setAttribute("aria-invalid", "true"); x.focus(); } };
+  const show = (m, x) => { if (er) { er.textContent = m; er.hidden = false; } else toast(m); if (x) { x.setAttribute("aria-invalid", "true"); x.focus({ preventScroll: true }); x.scrollIntoView({ block: "center" }); } };
   for (const x of f.querySelectorAll("[aria-invalid]")) x.removeAttribute("aria-invalid");
   if (bad) { const l = bad.labels && bad.labels[0] ? bad.labels[0].textContent : ""; return show(bad.validity.valueMissing ? L(`مطلوب: ${l}`, `Needed: ${l}`) : bad.validity.tooShort ? L(`قصير جداً: ${l}`, `Too short: ${l}`) : L(`غير صحيح: ${l}`, `Not valid: ${l}`), bad); }
   const d = {}, fd = new FormData(f); for (const k of new Set(fd.keys())) d[k.replace("[]", "")] = k.endsWith("[]") ? fd.getAll(k) : fd.get(k); for (const x of f.querySelectorAll('input[type=checkbox]')) { const k = x.name.replace("[]", ""); if (x.name.endsWith("[]")) d[k] ||= []; else if (x.name) d[k] = x.checked ? 1 : 0; }

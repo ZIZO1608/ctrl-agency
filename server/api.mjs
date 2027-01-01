@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { KEYS, extrasOf, roleRoutes, PROFIT, OWN_PAY, stale } from "./access.mjs";
-import { V, bad, fail, iso, local, addDays, addMonths, monthDays, weekday, token, sha, waited } from "./util.mjs";
+import { V, half, bad, fail, iso, local, addDays, addMonths, monthDays, weekday, token, sha, waited } from "./util.mjs";
 import { hashPassword, goodPassword, noPassword } from "./auth.mjs";
 import { render, pdf, sheet, image } from "./docs.mjs";
 import { calendarPage } from "./calpage.mjs";
@@ -38,7 +38,7 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   const nf = () => fail(404, "غير موجود|Not found"), no = () => fail(403, "لا تملك صلاحية لهذا|You don't have access to this");
   const id = (c) => V.int(c.p.id, "id", { min: 1 });
   const row = (t, i) => { const r = Number.isInteger(i) && one(`SELECT * FROM ${t} WHERE id=?`, i); if (!r) throw nf(); return r; };
-  const ref = (t, v, n, { req = true, active = false } = {}) => { const i = V.int(v, n, { min: 1, req }); if (i === null) return null; const r = one(`SELECT * FROM ${t} WHERE id=?`, i); if (!r || (active && !r.active)) throw bad(`اختيار غير صحيح: ${n}`, `Not a valid choice: ${n}`); return i; };
+  const ref = (t, v, n, { req = true, active = false } = {}) => { const i = V.int(v, n, { min: 1, req }); if (i === null) return null; const r = one(`SELECT * FROM ${t} WHERE id=?`, i); if (!r || (active && !r.active)) throw bad(`اختيار غير صحيح: ${half(n, 0)}`, `Not a valid choice: ${half(n, 1)}`); return i; };
   const client = (v, o) => ref("clients", v, "الزبون / Client", o), person = (v, n = "الشخص / Person", o = {}) => ref("users", v, n, { active: true, ...o });
   const names = (u) => ({ ar: u.name_ar, en: u.name_en });
   const cname = (i) => (i ? (one("SELECT name FROM clients WHERE id=?", i) || {}).name || "" : "");

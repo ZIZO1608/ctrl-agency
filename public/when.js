@@ -13,7 +13,8 @@ const box = (home, cls, html, at, label) => { const el = document.createElement(
 function place() {
   const n = now; if (!n) return; if (!n.at.isConnected) return shutIt(); const e = n.el, v = window.visualViewport;
   if (n.sh) { e.style.bottom = `${v ? Math.max(0, innerHeight - v.height - v.offsetTop) : 0}px`; e.style.maxHeight = `${Math.round((v ? v.height : innerHeight) * 0.85)}px`; return; }
-  const r = n.at.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return shutIt(); const under = innerHeight - r.bottom - 14, over = r.top - 14, up = under < Math.min(e.scrollHeight, 330) && over > under;
+  if (n.cls !== "sug") e.style.maxHeight = "";
+  const r = n.at.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) return shutIt(); const under = innerHeight - r.bottom - 14, over = r.top - 14, up = under < Math.min(e.scrollHeight, 420) && over > under;
   if (n.cls === "sug") e.style.width = `${r.width}px`; e.style.maxHeight = `${Math.min(n.cls === "sug" ? 260 : 420, up ? over : under)}px`; e.style.top = up ? "auto" : `${r.bottom + 5}px`; e.style.bottom = up ? `${innerHeight - r.top + 5}px` : "auto";
   const w = e.offsetWidth, x = document.documentElement.dir === "rtl" ? r.right - w : r.left; e.style.left = `${Math.min(innerWidth - w - 8, Math.max(8, x))}px`;
 }

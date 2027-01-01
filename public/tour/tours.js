@@ -123,7 +123,7 @@ export const tours = () => [
 
 export function ready() {
   const T = window.SiteTour; if (T.config) T.destroy();
-  T.init({ tours: tours().filter((x) => mayGo(x.path)), lang: () => S.lang, setLang: (l) => A.lang(l), role: () => (S.boot ? S.boot.user.can : []), navigate: (p) => go(p), launcher: false, theme: { accent: "#6A7946", font: "Ctrl,Tahoma,Arial,sans-serif", radius: "22px" }, voice: { default: "off" },
+  T.init({ tours: tours().filter((x) => mayGo(x.path)), lang: () => S.lang, setLang: (l) => A.lang(l), role: () => (S.boot ? S.boot.user.can : []), navigate: (p) => go(p), launcher: false, theme: { accent: "#6A7946", soft: "#eceee0", text: "#111310", muted: "#5a5f51", font: "Ctrl,Tahoma,Arial,sans-serif", radius: "22px" }, voice: { default: "off" },
     onEvent: (e) => { if (e.type === "start") S.tour = true; if (e.type === "finish" || e.type === "stop") { S.tour = false; setTimeout(() => { if (document.activeElement === document.body && !document.querySelector("dialog[open]")) $("view").focus({ preventScroll: true }); }, 60); }   // the browser lets go of the hidden card a moment later
     } });
   return T;

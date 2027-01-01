@@ -78,7 +78,7 @@ button:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
 .try{margin:10px 0 0;font-size:14px;font-weight:600}
 .img{display:block;width:100%;border-radius:10px;margin:0 0 10px}
 .foot{display:flex;gap:8px;margin-top:14px}
-.btn{min-height:44px;padding:0 18px;border-radius:calc(var(--st-radius)*.7);font-weight:600;transition:transform .12s}
+.btn{min-height:44px;padding:0 18px;border-radius:999px;font-weight:600;transition:transform .12s}
 .btn.main{background:var(--st-accent);color:var(--st-on-accent);margin-inline-start:auto;min-width:96px}
 .btn.ghost{background:var(--st-soft)}
 .bar{height:3px;border-radius:3px;background:var(--st-soft);margin-bottom:10px;overflow:hidden;flex:none}
