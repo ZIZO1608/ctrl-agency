@@ -372,3 +372,4 @@ form:not(:has([name=share][value=some]:checked)) .who1,form:has([name=share][val
 /* the notes are written: sending them is the next step */
 .acts:has([data-a=nos]) [data-a=ok]{background:#fff;color:var(--ink);border-color:var(--edge)}.acts [data-a=nos]{background:var(--olive);color:#fff;border-color:var(--olive)}
 .rst{margin-top:34px}
+.fitb .past u{background:var(--late)}#mkold{margin-bottom:10px}.mkr span small{display:block}
