@@ -1,10 +1,9 @@
-@font-face{font-family:Plex;font-weight:400;font-display:swap;src:url("/fonts/plex-arabic-400.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
-@font-face{font-family:Plex;font-weight:400;font-display:swap;src:url("/fonts/plex-latin-400.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
-@font-face{font-family:Plex;font-weight:500;font-display:swap;src:url("/fonts/plex-arabic-500.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
-@font-face{font-family:Plex;font-weight:500;font-display:swap;src:url("/fonts/plex-latin-500.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
-@font-face{font-family:Plex;font-weight:600;font-display:swap;src:url("/fonts/plex-arabic-600.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
-@font-face{font-family:Plex;font-weight:600;font-display:swap;src:url("/fonts/plex-latin-600.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
-@font-face{font-family:"Archivo Black";font-display:swap;src:url("/fonts/archivo-black.woff2") format("woff2")}
-
-@font-face{font-family:Kufam;font-weight:700;font-display:swap;src:url("/fonts/kufam-arabic-700.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
-@font-face{font-family:Kufam;font-weight:700;font-display:swap;src:url("/fonts/kufam-latin-700.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
+/* the text font is Alexandria. To try another one, replace the eight text-*.woff2 files and nothing else */
+@font-face{font-family:Ctrl;font-weight:400;font-display:swap;src:url("/fonts/text-arabic-400.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Ctrl;font-weight:400;font-display:swap;src:url("/fonts/text-latin-400.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
+@font-face{font-family:Ctrl;font-weight:500;font-display:swap;src:url("/fonts/text-arabic-500.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Ctrl;font-weight:500;font-display:swap;src:url("/fonts/text-latin-500.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
+@font-face{font-family:Ctrl;font-weight:600;font-display:swap;src:url("/fonts/text-arabic-600.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Ctrl;font-weight:600;font-display:swap;src:url("/fonts/text-latin-600.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
+@font-face{font-family:Ctrl;font-weight:700;font-display:swap;src:url("/fonts/text-arabic-700.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
+@font-face{font-family:Ctrl;font-weight:700;font-display:swap;src:url("/fonts/text-latin-700.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}

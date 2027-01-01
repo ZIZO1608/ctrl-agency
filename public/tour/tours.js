@@ -1,6 +1,6 @@
 /* The guided tours: what they say and where they point. Loaded only when someone opens a tour. Text is edited here. */
 import { S, $, can, mayGo, go, A, today, addMonths } from "/lib.js";
-const t = (id) => `[data-tour="${id}"]`, step = (target, ar, arText, en, enText, more = {}) => ({ ...(target ? { target: t(target) } : {}), title: { ar, en }, text: { ar: arText, en: enText }, ...(more.path && !more.when ? { when: () => mayGo(more.path) } : {}), ...more });
+const t = (id) => `[data-tour="${id}"]`, step = (target, ar, arText, en, enText, more = {}) => ({ ...(target ? { target: t(target) } : {}), title: { ar, en }, text: { ar: arText, en: enText }, ...(more.path && !more.when ? { when: () => mayGo(more.path) } : {}), ...(more.optional ? { wait: more.path ? 2500 : 500 } : {}), ...more });
 const wide = () => matchMedia("(min-width:821px)").matches, phone = () => !wide(), client = () => (S.boot.clients.find((c) => c.active) || {}).id;
 
 export const tours = () => [
@@ -116,7 +116,7 @@ export const tours = () => [
 
 export function ready() {
   const T = window.SiteTour; if (T.config) T.destroy();
-  T.init({ tours: tours().filter((x) => mayGo(x.path)), lang: () => S.lang, setLang: (l) => A.lang(l), role: () => (S.boot ? S.boot.user.can : []), navigate: (p) => go(p), launcher: false, theme: { accent: "#6A7946", font: "Plex,Tahoma,Arial,sans-serif", radius: "12px" }, voice: { default: "off" },
+  T.init({ tours: tours().filter((x) => mayGo(x.path)), lang: () => S.lang, setLang: (l) => A.lang(l), role: () => (S.boot ? S.boot.user.can : []), navigate: (p) => go(p), launcher: false, theme: { accent: "#6A7946", font: "Ctrl,Tahoma,Arial,sans-serif", radius: "22px" }, voice: { default: "off" },
     onEvent: (e) => { if (e.type === "start") S.tour = true; if (e.type === "finish" || e.type === "stop") { S.tour = false; setTimeout(() => { if (document.activeElement === document.body && !document.querySelector("dialog[open]")) $("view").focus({ preventScroll: true }); }, 60); }   // the browser lets go of the hidden card a moment later
     } });
   return T;
