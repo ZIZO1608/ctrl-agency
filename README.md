@@ -15,6 +15,7 @@ npm test
 1. In your project choose **+ New**, then **Public repository** (or your GitHub App once the repository is private). Paste the repository address, **Check Repository**, branch `main`, Build pack **Dockerfile**. Set **Ports Exposes** to `3000`.
 2. Add your domain, starting with `https://`. Notifications and voice need https.
    A chat message shows a card with a soft sound in an open system, and a phone notification when it is closed. Each person turns phone notifications on once (Chat or My account). On an iPhone: Share, Add to Home Screen, open CTRL from the new icon, then turn them on. Settings, People shows who has not.
+   The system itself explains how to install it on a computer, Android and iPhone: **Install the app** in the menu, in My account, and as a guided tour.
 3. **Persistent Storage**, **Add**, **Volume Mount**, Destination Path `/data`, before the first deploy. Everything lives there: database, files, backups. Without it, every update starts empty.
 4. Environment variables:
 

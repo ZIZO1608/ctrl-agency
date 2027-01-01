@@ -22,6 +22,7 @@ function base(pages) {
     act("hand-heart", () => L("شكر زميل", "Give a shoutout"), go1("#/team", "shout")),
     act("play", () => L("ابدأ عملاً وشغّل المؤقت", "Start work with the timer"), () => A["time-new"]()), act("timer", () => L("إضافة وقت نسيته", "Add time you forgot"), go1("#/time", "time-add")),
     ...(S.boot.timer ? [S.boot.timer.paused ? act("play", () => L("متابعة العمل", "Continue working"), () => A.tgo()) : act("pause", () => L("استراحة", "Pause the timer"), () => A.tpause()), act("square", () => L("إيقاف المؤقت", "Stop the timer"), () => A.stop())] : []),
+    act("download", () => L("تنزيل التطبيق", "Install the app"), () => go("#/install")),
     act("compass", () => L("جولة تعريفية", "Take the tour"), () => A.tour()),
     ...both(pages)[0].map(([k, ar, ic], i) => { const en = both(pages)[1][i][1]; return { g: 1, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: L(ar, en), k: `${ar} ${en}`, run: () => go(`#/${k}`) }; }),
     ...(can("clients") ? S.boot.clients.map((c) => ({ g: 2, pic: mark(c.id, c.name), t: c.name, s: c.active ? "" : L("متوقف", "Stopped"), k: `${c.name} ${c.phone || ""}`, run: () => go(`#/client/${c.id}`) })) : []),

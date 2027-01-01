@@ -22,6 +22,7 @@ import "/pages/notes.js";
 import "/pages/person.js";
 import "/pages/helper.js";
 import "/pages/account.js";
+import { inApp } from "/pages/install.js";
 
 const V = { page: null, args: [], base: "", data: null, seq: 0 };
 const lang = () => { document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === "ar" ? "rtl" : "ltr"; localStorage.setItem("lang", S.lang); };
@@ -57,10 +58,10 @@ const items = (u = S.boot.user, can = (...k) => k.some((x) => u.can.includes(x))
   ...(can("clients") ? [["clients", L("الزبائن", "Clients"), "users"]] : []), ["refs", L("الريفرنسات", "References"), "folder"], ...(S.boot.ai || can("dev") ? [["helper", L("مساعد الكتابة", "Writing helper"), "wand-sparkles"]] : []), ["team", L("الفريق", "Team"), "trophy"], ...(can("money", "prices", "profit") ? [["money", L("المالية", "Money"), "receipt"]] : []),
   ["reports", can("team", "clients", "profit") ? L("التقارير", "Reports") : L("تقريري", "My report"), "chart-column"], ...(can("leads") ? [["leads", L("زبائن جدد", "Leads"), "search"]] : []), ...(can("settings", "users", "dev") ? [["settings", L("الإعدادات", "Settings"), "settings"]] : [])];
 hooks.menu = (u) => items(u);
-const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", note: "notes", person: "team", late: "tasks", round: "today", photographer: "sessions" };
+const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", install: "person", note: "notes", person: "team", late: "tasks", round: "today", photographer: "sessions" };
 /* the menu at the side: icons only, it opens when the mouse or the keyboard is on it. On a phone the same list slides in over the whole screen */
 const nav1 = (it, cur, c = "nav") => it.map(([k, x, i]) => `<a class="${c} ${c === "nav" && (["clients", "money", "settings"].includes(k) || (k === "refs" && !can("clients"))) ? "gap" : ""}" href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${icon(i)}<span>${x}</span>${k === "chat" && S.boot.chat ? `<bdi class="bdg">${S.boot.chat}</bdi>` : ""}</a>`).join("");
-const here = () => { const mine = V.base === "me" || (V.base === "person" && (!V.args[0] || Number(V.args[0]) === S.boot.user.id)); return mine ? "person" : parent[V.base] || V.base; };
+const here = () => { const mine = V.base === "me" || V.base === "install" || (V.base === "person" && (!V.args[0] || Number(V.args[0]) === S.boot.user.id)); return mine ? "person" : parent[V.base] || V.base; };
 const myself = (cur, c) => `<a class="${c}" href="#/person/${S.boot.user.id}" ${cur === "person" ? 'aria-current="page"' : ""} data-tour="my-page">${face(S.boot.user.id)}<span>${esc(S.boot.user.name[S.lang])}</span></a>`;
 function frame() {
   if (!S.boot) return; const cur = here(), it = items(), side = $("side");
@@ -68,7 +69,7 @@ function frame() {
   if (side.dataset.h !== html) { const f = side.contains(document.activeElement) && document.activeElement.getAttribute("href"); side.dataset.h = html; side.innerHTML = html; const e = f && side.querySelector(`[href="${f}"]`); if (e) e.focus(); }
   $("bot").dataset.tour = "bottom"; $("bot").innerHTML = nav1(it.slice(0, 4), cur, "") + `<button type="button" data-a="more" data-tour="more" ${it.slice(4).some((x) => x[0] === cur) || cur === "person" ? 'aria-current="page"' : ""}>${icon("menu")}<span>${L("القائمة", "Menu")}</span></button>`;
 }
-A.more = () => { const cur = here(); dlg(`<span class="logo">CTRL</span>`, `<nav aria-label="${L("القائمة", "Menu")}">${nav1(items(), cur, "mi")}</nav><div class="mf"><button type="button" class="mi" data-a="tour">${icon("compass")}<span>${L("جولة تعريفية", "Take the tour")}</span></button><a class="mi" href="#/me">${icon("shield-check")}<span>${L("حسابي والأمان", "My account and security")}</span></a>${myself(cur, "mi")}</div>`, { cls: "menu" }); };
+A.more = () => { const cur = here(); dlg(`<span class="logo">CTRL</span>`, `<nav aria-label="${L("القائمة", "Menu")}">${nav1(items(), cur, "mi")}</nav><div class="mf"><button type="button" class="mi" data-a="tour">${icon("compass")}<span>${L("جولة تعريفية", "Take the tour")}</span></button>${inApp() ? "" : `<a class="mi" href="#/install">${icon("download")}<span>${L("تنزيل التطبيق", "Install the app")}</span></a>`}<a class="mi" href="#/me">${icon("shield-check")}<span>${L("حسابي والأمان", "My account and security")}</span></a>${myself(cur, "mi")}</div>`, { cls: "menu" }); };
 /* the tour is a separate file, fetched when someone opens it or when it goes on after a language change */
 let tourJs = null;
 const tourOn = () => (tourJs ||= new Promise((ok, no) => { const s = document.createElement("script"); s.src = "/tour/site-tour.js"; s.onload = ok; s.onerror = () => { tourJs = null; s.remove(); no(new Oops(L("لم تُفتح الجولة، تأكد من الإنترنت", "The tour didn't open, check your internet"))); }; document.head.append(s); })).then(() => import("/tour/tours.js")).then((m) => m.ready());

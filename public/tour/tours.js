@@ -1,8 +1,11 @@
 /* The guided tours: what they say and where they point. Loaded only when someone opens a tour. Text is edited here. */
 import { S, $, can, mayGo, go, A, today, addMonths } from "/lib.js";
+import { guide, showMine } from "/pages/install.js";
 const t = (id) => `[data-tour="${id}"]`, step = (target, ar, arText, en, enText, more = {}) => ({ ...(target ? { target: t(target) } : {}), title: { ar, en }, text: { ar: arText, en: enText }, ...(more.path && !more.when ? { when: () => mayGo(more.path) } : {}), ...(more.optional ? { wait: more.path ? 2500 : 500 } : {}), ...more });
 const wide = () => matchMedia("(min-width:821px)").matches, phone = () => !wide(), client = () => (S.boot.clients.find((c) => c.active) || {}).id;
 
+// the install page holds its steps in the language on the screen, a tour needs both
+const guideBoth = () => { const was = S.lang; try { S.lang = "ar"; const a = guide(); S.lang = "en"; const e = guide(); return a.map(([t1, x1], i) => ({ title: { ar: t1, en: e[i][0] }, text: { ar: x1, en: e[i][1] } })); } finally { S.lang = was; } };
 export const tours = () => [
   { id: "start", path: "#/today", title: { ar: "البداية", en: "Start here" }, description: { ar: "النظام كله بدقيقة", en: "The whole system in a minute" }, steps: [
     step("", "أهلاً بك في كنترول", "جولة قصيرة تعرّفك على أهم ما في النظام. يمكنك إغلاقها متى شئت.", "Welcome to CTRL", "A short tour of the parts you'll use every day. Close it whenever you like."),
@@ -16,6 +19,10 @@ export const tours = () => [
     step("my-tasks", "مهامك أنت", "هذه المهام المطلوبة منك. افتح المهمة لترى الريفرنس والملاحظات وتبدأ العمل.", "Your own tasks", "This is the work waiting for you. Open a task for its reference and notes, and start from there."),
     step("find", "ابحث أو انتقل بسرعة", "اكتب اسم مهمة أو قسم لتصل إليه مباشرة. اختصاره على الكمبيوتر Ctrl مع K.", "Get anywhere fast", "Type a task or a section to jump to it. On a computer, the shortcut is Ctrl and K."),
     step("bell", "الإشعارات", "المهام الجديدة ومواعيد التصوير تصلك هنا. لتصلك على الموبايل أيضاً، فعّل الإشعارات من صفحة حسابي.", "Notifications", "New tasks and shoot times arrive here. To get them on your phone too, turn them on in My account.")
+  ] },
+  { id: "install", path: "#/install", title: { ar: "تنزيل التطبيق", en: "Install the app" }, description: { ar: "على الكمبيوتر أو أندرويد أو آيفون", en: "On a computer, Android or iPhone" }, steps: [
+    step("ins-device", "اختر جهازك", "كمبيوتر أو أندرويد أو آيفون. عرفنا جهازك هذا واخترناه عنك، وتستطيع رؤية خطوات الباقي.", "Choose your device", "Computer, Android or iPhone. We picked the one you are using, and you can look at the others.", { before: showMine }),
+    ...guideBoth().map((g, i) => ({ target: t(`ins-${i + 1}`), ...g }))
   ] },
   { id: "tasks", path: "#/tasks", title: { ar: "المهام", en: "Tasks" }, description: { ar: "من الريفرنس حتى موافقة الزبون", en: "From the reference to the client's approval" }, steps: [
     step("board", "أربع مراحل لكل عمل", "ريفرنس، ثم قيد العمل، ثم مراجعة، ثم عند الزبون. لكل زبون لون واحد في كل الشاشات.", "Four stages for all work", "Reference, in progress, review, then with the client. Each client keeps one colour on every screen.", { when: wide }),
