@@ -1,7 +1,7 @@
 /* Opens the system on weak internet: the app itself, plus the last seen copy of today, tasks, calendar and shoots. Also shows notifications. */
 // the server replaces app-dev with a name made from the files, so an update swaps all of them together
 const APP = "app-dev", DATA = "data";
-const SHELL = ["/", "/app.css", "/fonts.css", "/app.js", "/lib.js", "/icons.js", "/cmd.js", "/pick.js", "/when.js", "/door.js", "/easy.js", "/pages/work.js", "/pages/late.js", "/pages/time.js", "/pages/deals.js", "/ink.js", "/pages/sheet.js", "/sign.js", "/pages/round.js", "/say.js", "/pages/sessions.js", "/pages/clients.js", "/pages/cal.js", "/pages/money.js", "/pages/reports.js", "/pages/chat.js", "/pages/leads.js", "/pages/settings.js", "/pages/team.js", "/pages/account.js", "/pages/notes.js", "/pages/person.js", "/pages/helper.js", "/pages/pad.js", "/merge.js", "/client.js", "/client.css", "/accept.js", "/icon-192.png", "/manifest.webmanifest", ...["arabic", "latin"].flatMap((s) => [400, 500, 600].map((w) => `/fonts/plex-${s}-${w}.woff2`)), "/fonts/archivo-black.woff2", "/fonts/kufam-arabic-700.woff2", "/fonts/kufam-latin-700.woff2", "/tour/site-tour.js", "/tour/tours.js"];
+const SHELL = ["/", "/app.css", "/fonts.css", "/app.js", "/lib.js", "/icons.js", "/cmd.js", "/pick.js", "/when.js", "/door.js", "/easy.js", "/ping.js", "/pages/work.js", "/pages/late.js", "/pages/time.js", "/pages/deals.js", "/ink.js", "/pages/sheet.js", "/sign.js", "/pages/round.js", "/say.js", "/pages/sessions.js", "/pages/clients.js", "/pages/cal.js", "/pages/money.js", "/pages/reports.js", "/pages/chat.js", "/pages/leads.js", "/pages/settings.js", "/pages/team.js", "/pages/account.js", "/pages/notes.js", "/pages/person.js", "/pages/helper.js", "/pages/pad.js", "/merge.js", "/client.js", "/client.css", "/accept.js", "/icon-192.png", "/manifest.webmanifest", ...["arabic", "latin"].flatMap((s) => [400, 500, 600].map((w) => `/fonts/plex-${s}-${w}.woff2`)), "/fonts/archivo-black.woff2", "/fonts/kufam-arabic-700.woff2", "/fonts/kufam-latin-700.woff2", "/tour/site-tour.js", "/tour/tours.js"];
 const KEEP = /^\/api\/(state|boot|today|tasks|tasks\/\d+|calendar|shoots\/\d+|sheet\/[\d-]+|refs|notes|notes\/\d+)$/;
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(APP).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil((async () => {
@@ -31,16 +31,21 @@ self.addEventListener("fetch", (e) => {
   if (u.pathname.startsWith("/fonts/")) return e.respondWith(caches.match(u.pathname, { cacheName: APP }).then((r) => r || fetch(e.request)));
   if (SHELL.includes(u.pathname)) e.respondWith(caches.match(u.pathname, { cacheName: APP }).then((r) => r || fetch(e.request)));
 });
-self.addEventListener("message", (e) => { if (e.data === "forget") e.waitUntil(caches.delete(DATA)); });
+const close = async (url) => { for (const n of await self.registration.getNotifications()) if (n.data && n.data.url === url) n.close(); };
+self.addEventListener("message", (e) => { if (e.data === "forget") e.waitUntil(caches.delete(DATA)); else if (e.data && e.data.read) e.waitUntil(close(String(e.data.read))); });
 self.addEventListener("push", (e) => {
   let d = {}; try { d = e.data.json(); } catch {}
-  e.waitUntil(self.clients.matchAll({ type: "window" }).then((l) => {
-    // the chat you are looking at doesn't ring
-    if (d.url && d.url.startsWith("#/chat/") && l.some((w) => w.focused && w.url.endsWith(d.url))) return self.registration.showNotification(d.title || "CTRL", { body: d.body || "", tag: d.tag || undefined, silent: true, icon: "/icon-192.png", data: d.url });
-    return self.registration.showNotification(d.title || "CTRL", { body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, icon: "/icon-192.png", badge: "/icon-192.png", data: d.url || "#/today" });
-  }));
+  e.waitUntil((async () => {
+    const url = d.url || "#/today", l = await self.clients.matchAll({ type: "window" }), here = l.find((w) => w.focused);
+    try { if (self.navigator.setAppBadge && d.n) await self.navigator.setAppBadge(d.n); } catch {}
+    // the system is on the screen: it shows the news itself. iPhones and Safari still want a notification for every message, so there it comes without sound
+    if (here) { here.postMessage({ ping: d }); if (!/^(?!.*(Chrome|Chromium|Firefox|Edg)).*AppleWebKit/.test(self.navigator.userAgent)) return; }
+    // several messages in one chat stay together in one notification, the newest last
+    const old = d.tag ? (await self.registration.getNotifications({ tag: d.tag }))[0] : null, chat = url.startsWith("#/chat/"), lines = chat ? [...((old && old.data && old.data.lines) || []), d.body || ""].slice(-5) : [d.body || ""];
+    await self.registration.showNotification(d.title || "CTRL", { body: lines.join("\n"), tag: d.tag || undefined, renotify: !!d.tag && !here, silent: !!here, icon: "/icon-192.png", badge: "/icon-192.png", data: { url, lines } });
+  })());
 });
 self.addEventListener("notificationclick", (e) => {
-  e.notification.close(); const to = "/" + (String(e.notification.data || "").startsWith("#/") ? e.notification.data : "#/today");
+  const u = (e.notification.data && e.notification.data.url) || e.notification.data; e.notification.close(); const to = "/" + (String(u || "").startsWith("#/") ? u : "#/today");
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => { const w = l.find((x) => new URL(x.url).pathname === "/"); if (w) { w.postMessage({ go: to.slice(1) }); return w.focus(); } return self.clients.openWindow(to); }));
 });

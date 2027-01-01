@@ -1,4 +1,5 @@
 /* The frame around the screens: login, menu, addresses, live updates, reminders bar. */
+import { ping, badge } from "/ping.js";
 import { S, $, L, esc, can, mayGo, fit, get, post, hooks, icon, btn, dlg, shut, ask, toast, closed, A, F, I, P, go, refresh, stamp, Oops, api, face, CR, workName } from "/lib.js";
 import "/pick.js";
 import "/when.js";
@@ -92,7 +93,7 @@ function bars() {
 function tick() {
   const t = S.boot && S.boot.timer, two = (n) => String(n).padStart(2, "0"); let x = "";
   if (t) { const s = Math.max(0, Math.round((t.base + (t.paused ? 0 : Math.max(0, Date.now() - S.skew - t.start))) / 1000)), h = Math.floor(s / 3600), m = two(Math.floor(s / 60) % 60); document.querySelectorAll(".tick").forEach((e) => { e.textContent = `${h}:${m}:${two(s % 60)}`; }); if (!t.paused) x = `${h}:${m} · `; }
-  const w = x + document.title.replace(/^\d+:\d\d · /, ""); if (w !== document.title) document.title = w;
+  badge(); const n = S.boot ? (S.boot.chat || 0) + (S.boot.unread || 0) : 0, w = (n ? `(${n}) ` : "") + x + document.title.replace(/^(\(\d+\) )?(\d+:\d\d · )?/, ""); if (w !== document.title) document.title = w;
 }
 S.tick = tick;
 setInterval(tick, 1000);
@@ -175,13 +176,15 @@ async function draw(top, live = false) {
     view.scrollTop = top ? 0 : y; const tb = view.querySelector(".tabs [aria-current]"); if (tb && tb.parentElement.scrollWidth > tb.parentElement.clientWidth) tb.scrollIntoView({ block: "nearest", inline: "center" }); if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }
   } catch (e) { if (seq !== V.seq || e.code === "login") return; if (!(e instanceof Oops)) report(e); if (top || !V.data) view.innerHTML = `<div class="ask1"><div><b>${esc(e instanceof Oops ? e.message : L("حدث خطأ بهذه الصفحة", "Something went wrong on this page"))}</b></div>${btn("again", "", L("جرّب مرة ثانية", "Try again"), "p")}</div>`; else if (soft || e.code !== "offline") toast(e.message); }
 }
+// the tab is behind another one: only the numbers change, the rest is loaded when someone looks
+const later = (chat) => { if (!S.boot) return; if (chat) S.boot.chat = (S.boot.chat || 0) + 1; else S.boot.unread++; frame(); bell(); tick(); };
 let bellN = 0;
 function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; fit($("top")); bell(); }
 function bell() { bellN = S.boot.unread; const b = $("bell"); if (b) { b.classList.toggle("on", bellN > 0); b.querySelector("i").textContent = bellN > 9 ? "9+" : bellN || ""; } }
 refresh.page = () => draw(false);
 A.bell = async () => {
   const n = await get("/notifications"); dlg(L("الإشعارات", "Notifications"), `<ul class="list">${n.length ? n.map((x) => `<li><a class="r ${x.read ? "" : "new"}" href="${esc(x.url)}" data-a="nclose"><div><b>${esc(x.title)}</b><small class="pre">${esc(x.body)}</small></div><span class="end">${stamp(x.created_at)}</span></a></li>`).join("") : `<li class="r mute">${L("لا توجد إشعارات.", "No notifications.")}</li>`}</ul>`);
-  if (S.boot.unread) { await post("/notifications/read"); S.boot.unread = 0; bell(); }
+  if (S.boot.unread) { await post("/notifications/read"); S.boot.unread = 0; bell(); tick(); }
 };
 A.nclose = (_, el) => go(el.getAttribute("href"));
 
@@ -196,6 +199,7 @@ function live() {
   es.onopen = () => { if (!first) { topics.add("*"); flush(); } first = false; };
   // while the server restarts the browser gives up; try again until it is back, then load what was missed
   const me = es; es.onerror = () => { if (me !== es || me.readyState !== 2) return; clearTimeout(retry); retry = setTimeout(() => { if (!S.boot || me !== es) return; live(); topics.add("*"); flush(); }, 7000); };
+  es.addEventListener("ping", (e) => { try { ping(JSON.parse(e.data), later); } catch {} });
   es.onmessage = (e) => { topics.add(e.data); clearTimeout(wait); wait = setTimeout(flush, 250); };
 }
 async function flush() {
@@ -256,5 +260,5 @@ addEventListener("error", (e) => report(e.error || e)); addEventListener("unhand
 /* a new version of the system: the page reloads by itself at a moment when nothing is open or typed */
 let newer = false;
 function renew() { if (!newer || S.sends || S.rec || $("dlg").open || S.dirty || S.vd || $("ask").open || $("cmd").open || S.tour || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value)) return false; newer = false; location.reload(); return true; }
-if ("serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) { newer = true; if (document.hidden) renew(); } }); navigator.serviceWorker.register("/sw.js").catch(() => {}); setInterval(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {}), 30 * 60e3); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) go(e.data.go); }); }
+if ("serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) { newer = true; if (document.hidden) renew(); } }); navigator.serviceWorker.register("/sw.js").catch(() => {}); setInterval(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {}), 30 * 60e3); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) go(e.data.go); if (e.data && e.data.ping) ping(e.data.ping, later); }); }
 lang(); enter().catch(D.fail); A.reload = () => location.reload();

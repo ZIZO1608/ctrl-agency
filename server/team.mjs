@@ -43,10 +43,18 @@ export function teamRoutes({ on, db, money, notes, leads, broadcast, pdf, render
     const reads = all("SELECT user_id,last_id FROM channel_reads WHERE channel_id=?", ch.id);
     return { id: ch.id, name: ch.name, kind: ch.kind, closed: ch.closed, members: members(ch), muted: readOf(c.user, ch.id).muted, can_post: ch.kind !== "news" || can(c.user, "team"), rows: rows.map(out), more: rows.length === 60, pinned: all("SELECT * FROM messages WHERE channel_id=? AND pinned=1 AND deleted=0 ORDER BY id DESC LIMIT 5", ch.id).map(out), reads };
   });
-  function push(u, ch, m, extra = ""){
-    const who = members(ch).filter((x) => x !== u.id), text = (m.body || extra).slice(0, 160), named = who.filter((x) => { const p = row("users", x); return m.body.includes("@" + p.name_ar) || m.body.toLowerCase().includes("@" + p.name_en.toLowerCase()) || /@(all|الكل)(\s|$)/i.test(m.body); });
-    for (const x of who) if (ch.kind !== "team" || named.includes(x) || !readOf({ id: x }, ch.id).muted) notes.push([x], { ar: [ch.kind === "direct" ? u.name_ar : `${u.name_ar}، ${ch.name}`, text || "ملف"], en: [ch.kind === "direct" ? u.name_en : `${u.name_en}, ${ch.name}`, text || "File"] }, `#/chat/${ch.id}`, `chat${ch.id}`);
+  notes.count.chat = (i) => unread({ id: i });
+  /* muted means quiet, in every chat. Only a message with your name still rings */
+  function push(u, ch, m, extra = ["", ""]){
+    const all2 = /@(all|الكل)(\s|$)/i.test(m.body), two = ch.kind === "direct";
+    for (const x of members(ch)) {
+      if (x === u.id) continue; const p = row("users", x), named = !two && (all2 || m.body.includes("@" + p.name_ar) || m.body.toLowerCase().includes("@" + p.name_en.toLowerCase()));
+      if (!named && readOf(p, ch.id).muted) continue;
+      const say = (name, text, at) => two ? [name, text] : [ch.name, `${name}${named ? at : ""}: ${text}`];
+      notes.push([x], { ar: say(u.name_ar, (m.body || extra[0]).slice(0, 160), " ذكرك"), en: say(u.name_en, (m.body || extra[1]).slice(0, 160), " mentioned you") }, `#/chat/${ch.id}`, `chat${ch.id}`, { from: u.id, ttl: 24 });
+    }
   }
+  const sent = (mime, name) => mime.startsWith("audio") ? ["رسالة صوتية", "Voice message"] : mime.startsWith("image") ? ["صورة", "Photo"] : mime.startsWith("video") ? ["فيديو", "Video"] : [`ملف: ${name}`, `File: ${name}`];
   const post = (c, ch, r) => { const i = insert("messages", { channel_id: ch.id, user_id: c.user.id, at: iso(), ...r }); seen(c.user, ch.id, i); broadcast("chat"); return i; };
   const writable = (c) => { const ch = chan(c.user, id(c)); if (ch.kind === "news" && !can(c.user, "team")) throw bad("النشر هنا للإدارة فقط", "Only management posts here"); return ch; };
   on("POST", "/api/chat/:id", "staff", (c) => { c.limit("chat" + c.user.id, 60); return tx(() => { const ch = writable(c), body = V.str(c.b.body, "الرسالة / Message", { max: 4000, req: true }), rep = V.int(c.b.reply_id, "reply", { min: 1, req: false }); if (rep && message(c.user, rep).channel_id !== ch.id) throw nf(); const i = post(c, ch, { body, reply_id: rep }); push(c.user, ch, { body }); return { id: i }; }); });
@@ -54,7 +62,7 @@ export function teamRoutes({ on, db, money, notes, leads, broadcast, pdf, render
     c.limit("chatf" + c.user.id, 30); const ch = writable(c), mime = String(c.req.headers["content-type"] || "").split(";")[0]; if (!MIME[mime]) throw bad("النوع غير مدعوم. ارفع صورة أو فيديو أو صوت أو PDF.", "Not a supported file. Upload an image, a video, audio or a PDF.");
     let name = "file"; try { name = decodeURIComponent(String(c.req.headers["x-name"] || "file")); } catch {}
     const rel = `${token(18)}.${MIME[mime]}`, size = await c.save(rel);
-    try { return tx(() => { const i = post(c, ch, {}); insert("files", { message_id: i, name: name.replace(/[\u0000-\u001f\\/]/g, " ").slice(0, 160), mime, size, path: rel, user_id: c.user.id, at: iso() }); push(c.user, ch, { body: "" }, mime.startsWith("audio") ? "🎤" : name); return { id: i }; }); }
+    try { return tx(() => { const i = post(c, ch, {}); insert("files", { message_id: i, name: name.replace(/[\u0000-\u001f\\/]/g, " ").slice(0, 160), mime, size, path: rel, user_id: c.user.id, at: iso() }); push(c.user, ch, { body: "" }, sent(mime, name)); return { id: i }; }); }
     catch (e) { fs.rmSync(path.join(db.dir, "files", rel), { force: true }); throw e; }
   });
   on("POST", "/api/chat/:id/read", "staff", (c) => { const ch = chan(c.user, id(c)), l = V.int(c.b.last, "last", { max: Number.MAX_SAFE_INTEGER }), max = one("SELECT COALESCE(MAX(id),0) m FROM messages WHERE channel_id=?", ch.id).m; if (l > readOf(c.user, ch.id).last_id) { seen(c.user, ch.id, Math.min(l, max)); broadcast("reads"); } return { unread: unread(c.user) }; });

@@ -19,6 +19,13 @@ import { fail, sha, iso, token } from "./util.mjs";
 
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), "../public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+/* A person opened an address that doesn't work: a readable page instead of raw data. Their language isn't known here, so both are shown. */
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+function sorry(res, status, text, doc){
+  const [ar, en] = status === 404 ? doc ? ["هذا الرابط لم يعد يعمل. اطلبوا رابطاً جديداً من الوكالة.", "This link no longer works. Please ask the agency for a new one."] : ["هذه الصفحة غير موجودة.", "This page doesn't exist."] : status >= 500 ? ["حدث خطأ. جرّبوا بعد قليل.", "Something went wrong. Please try again in a moment."] : text.split("|");
+  res.statusCode = status; res.setHeader("Content-Type", "text/html; charset=utf-8"); res.setHeader("Cache-Control", "no-store");
+  res.end(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>CTRL</title><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/form.css"></head><body><main><div class="logo" dir="ltr">CTRL</div><h1>${esc(ar)}</h1><p class="in" dir="ltr" lang="en" style="text-align:left">${esc(en || "")}</p>${doc ? "" : `<p><a href="/">الصفحة الرئيسية · Home</a></p>`}</main></body></html>`);
+}
 const CSP = "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 // the phone's saved copy of the app is named after its content, so an update replaces all files together
 const BUILD = (() => { const h = crypto.createHash("sha256"); for (const f of fs.readdirSync(PUB, { recursive: true }).map(String).sort()) { const x = path.join(PUB, f); if (fs.statSync(x).isFile()) h.update(f).update(fs.readFileSync(x)); } return h.digest("hex").slice(0, 12); })();
@@ -28,7 +35,7 @@ const MAX_UPLOAD = (Number(process.env.MAX_UPLOAD_MB) || 300) * 1048576;
 export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.startsWith("https:"), send, env } = {}){
   const db = openDb(dir); fs.mkdirSync(path.join(dir, "files"), { recursive: true });
   const live = new Set(), broadcast = (topic) => { for (const l of live) l.res.write(`data: ${topic}\n\n`); };
-  const auth = makeAuth(db), access = makeAccess(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send, access }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env }); auth.trust = access.trust;
+  const auth = makeAuth(db), access = makeAccess(db), money = makeMoney(db), notes = makeNotify(db, broadcast, { send, access, toLive: (id, d) => setImmediate(() => { for (const l of live) { const u = auth.user(l.token); if (u && u.id === id && !u.must_change) l.res.write(`event: ping\ndata: ${JSON.stringify(d)}\n\n`); } }) }), jobs = makeJobs(db, notes, money, broadcast), leads = makeLeads(db, { broadcast, env }); auth.trust = access.trust;
   const form = makeForm({ db, notes });
   const routes = makeApi({ db, form, auth, access, money, notes, jobs, leads, broadcast, publicUrl }); jobs.team = routes.team; jobs.plan = routes.plan; jobs.late = routes.daily.lateCount; jobs.repeats = routes.daily.repeatsDue; jobs.follow = routes.follow.due;
   const COOKIE = secure ? "__Host-ctrl" : "ctrl", MARK = `${COOKIE}-device`, hits = new Map();
@@ -132,6 +139,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
     if (!e.expose) { console.error(e); db.error(`${req.method} ${String(req.url).split("?")[0].replace(/(\/(?:c|d|p|s)\/)[\w-]+/, "$1…")}`, e); }
     if (res.headersSent) return res.destroy();
     if (e.status === 413) res.setHeader("Connection", "close");
+    if (req.method === "GET" && !/^\/api\//.test(req.url) && /text\/html/.test(req.headers.accept || "")) return sorry(res, e.expose ? e.status : 500, e.expose ? e.message : "", /^\/d\//.test(req.url));
     json(res, e.expose ? e.status : 500, { error: e.expose ? e.message : "حدث خطأ وتم تسجيله|Something went wrong. It was recorded.", code: e.code });
   }));
   server.requestTimeout = 30 * 60e3; server.headersTimeout = 30e3;
