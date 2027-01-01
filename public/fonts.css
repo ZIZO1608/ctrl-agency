@@ -7,3 +7,7 @@
 @font-face{font-family:Ctrl;font-weight:600;font-display:swap;src:url("/fonts/text-latin-600.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
 @font-face{font-family:Ctrl;font-weight:700;font-display:swap;src:url("/fonts/text-arabic-700.woff2") format("woff2");unicode-range:U+0600-06FF,U+0750-077F,U+200C-200E,U+FB50-FDFF,U+FE70-FEFC}
 @font-face{font-family:Ctrl;font-weight:700;font-display:swap;src:url("/fonts/text-latin-700.woff2") format("woff2");unicode-range:U+0000-00FF,U+2000-200B,U+2010-206F}
+/* the mouse pointer is the arrow of the logo, and it gets the logo's press marks on anything you can press */
+:root{--cur:auto;--hand:pointer}
+@media(hover:hover) and (pointer:fine){:root{--cur:url("/cursor.png") 8 8,default;--hand:url("/hand.png") 8 8,pointer}@supports(cursor:image-set(url("/a.png") 1x) 8 8,auto){:root{--cur:image-set(url("/cursor.png") 1x,url("/cursor-2x.png") 2x) 8 8,default;--hand:image-set(url("/hand.png") 1x,url("/hand-2x.png") 2x) 8 8,pointer}}}
+html{cursor:var(--cur)}a[href],button,select,summary,label,input:is([type=checkbox],[type=radio],[type=file]){cursor:var(--hand)}:disabled{cursor:var(--cur)}

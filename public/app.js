@@ -4,6 +4,7 @@ import { S, $, L, esc, can, mayGo, fit, get, post, hooks, icon, btn, dlg, shut, 
 import "/pick.js";
 import "/when.js";
 import { find, wire } from "/cmd.js";
+import { keys, num } from "/keys.js";
 import { D, door, doors, keyIn, linkIn, openLink } from "/door.js";
 import "/pages/work.js";
 import { controls } from "/pages/time.js";
@@ -60,7 +61,7 @@ const items = (u = S.boot.user, can = (...k) => k.some((x) => u.can.includes(x))
 hooks.menu = (u) => items(u);
 const parent = { client: "clients", plan: "clients", cal: "clients", calendars: "clients", ratings: "clients", me: "person", install: "person", note: "notes", person: "team", late: "tasks", round: "today", photographer: "sessions" };
 /* the menu at the side: icons only, it opens when the mouse or the keyboard is on it. On a phone the same list slides in over the whole screen */
-const nav1 = (it, cur, c = "nav") => it.map(([k, x, i]) => `<a class="${c} ${c === "nav" && (["clients", "money", "settings"].includes(k) || (k === "refs" && !can("clients"))) ? "gap" : ""}" href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${icon(i)}<span>${x}</span>${k === "chat" && S.boot.chat ? `<bdi class="bdg">${S.boot.chat}</bdi>` : ""}</a>`).join("");
+const nav1 = (it, cur, c = "nav") => it.map(([k, x, i], n) => `<a class="${c} ${c === "nav" && (["clients", "money", "settings"].includes(k) || (k === "refs" && !can("clients"))) ? "gap" : ""}" href="#/${k}" ${k === cur ? 'aria-current="page"' : ""}>${icon(i)}<span>${x}</span>${k === "chat" && S.boot.chat ? `<bdi class="bdg">${S.boot.chat}</bdi>` : ""}${c === "nav" ? num(n) : ""}</a>`).join("");
 const here = () => { const mine = V.base === "me" || V.base === "install" || (V.base === "person" && (!V.args[0] || Number(V.args[0]) === S.boot.user.id)); return mine ? "person" : parent[V.base] || V.base; };
 const myself = (cur, c) => `<a class="${c}" href="#/person/${S.boot.user.id}" ${cur === "person" ? 'aria-current="page"' : ""} data-tour="my-page">${face(S.boot.user.id)}<span>${esc(S.boot.user.name[S.lang])}</span></a>`;
 function frame() {
@@ -76,7 +77,7 @@ const tourOn = () => (tourJs ||= new Promise((ok, no) => { const s = document.cr
 A.tour = async (id) => { if ($("dlg").open) { if (!(await leave())) return; shut(); await calm(); } if (S.vd) { if (!(await sure())) return; await draw(true); } const first = S.newHere(); toured(); if (first && V.base === "today") await draw(true); const T = await tourOn(); if (!S.boot) return; id ? T.start(id) : T.menu(); };
 const tkey = () => `toured:${S.boot.user.id}`, toured = () => { try { localStorage.setItem(tkey(), "1"); } catch {} const e = $("newhere"); if (e) e.remove(); };
 A["tour-no"] = () => { toured(); if (V.base === "today") refresh.page(); }; S.newHere = () => { try { return !localStorage.getItem(tkey()); } catch { return false; } };
-A.find = () => find(() => [...items(), ["me", L("حسابي والأمان", "My account and security"), "shield-check"]]); wire((f) => run(document.createElement("i"), f));
+A.find = () => find(() => [...items(), ["me", L("حسابي والأمان", "My account and security"), "shield-check"]]); wire((f) => run(document.createElement("i"), f)); keys({ pages: () => items(), run: (f) => run(document.createElement("i"), f), touring });
 // the letter's place on the keyboard, so it also works while typing Arabic
 document.addEventListener("keydown", (e) => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyK" && S.boot) { e.preventDefault(); if (touring()) return; $("cmd").open ? $("cmd").close() : A.find(); } });
 const KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K";

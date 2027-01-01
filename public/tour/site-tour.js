@@ -46,7 +46,7 @@
 *,*::before,*::after{box-sizing:border-box}
 .root{font-family:var(--st-font);color:var(--st-text);font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}
-button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:var(--hand,pointer);-webkit-tap-highlight-color:transparent}
 button:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
 .launcher{position:fixed;z-index:1;display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 18px 0 14px;
  background:var(--st-accent);color:var(--st-on-accent);border-radius:999px;font-weight:600;pointer-events:auto;
@@ -71,7 +71,7 @@ button:focus-visible{outline:2px solid var(--st-accent);outline-offset:2px}
 .ib:hover{background:var(--st-soft);color:var(--st-text)}
 .lg{font-size:14px;font-weight:700;line-height:1}
 .ib[aria-pressed=true]{color:var(--st-text)}
-.ib[disabled]{opacity:.4;cursor:default}
+.ib[disabled]{opacity:.4;cursor:var(--cur,default)}
 .body{overflow:auto;overscroll-behavior:contain;transition:opacity .15s}
 .h{font-size:17px;font-weight:700;line-height:1.35;margin:0 0 6px;text-wrap:balance}
 .p{margin:0;white-space:pre-line;text-wrap:pretty}
