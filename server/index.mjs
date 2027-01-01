@@ -45,14 +45,14 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
   const headers = (res) => { res.setHeader("X-Content-Type-Options", "nosniff"); res.setHeader("Referrer-Policy", "no-referrer"); res.setHeader("Content-Security-Policy", CSP); res.setHeader("X-Robots-Tag", "noindex, nofollow"); if (secure) res.setHeader("Strict-Transport-Security", "max-age=31536000"); };
   const json = (res, code, body) => { res.statusCode = code; res.setHeader("Content-Type", "application/json; charset=utf-8"); res.setHeader("Cache-Control", "no-store"); res.end(JSON.stringify(body)); };
 
-  async function raw(req){
-    const max = 512 * 1024, chunks = []; let n = 0;
+  async function raw(req, max = 512 * 1024){
+    const chunks = []; let n = 0;
     try { for await (const c of req) { n += c.length; if (n > max) throw fail(413, "الطلب كبير جداً|The request is too large"); chunks.push(c); } }
     catch (e) { throw e.expose ? e : fail(400, "انقطع الاتصال|The connection was cut off"); }   // weak internet is not an error of the system
     return Buffer.concat(chunks).toString("utf8");
   }
-  async function body(req){
-    const t = await raw(req); if (!t) return {};
+  async function body(req, max){
+    const t = await raw(req, max); if (!t) return {};
     let b; try { b = JSON.parse(t); } catch { throw fail(400, "طلب غير صالح|Not a valid request"); }
     if (!b || typeof b !== "object" || Array.isArray(b)) throw fail(400, "طلب غير صالح|Not a valid request"); return b;
   }
@@ -109,7 +109,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
       // a page on another site can't add this header, so it can't act in your name
       if (method !== "GET" && method !== "HEAD" && req.headers["x-ctrl"] !== "1") throw fail(403, "طلب مرفوض|Request refused");
       // the body first: on a slow connection it can take minutes, and rights are checked as they are when it has arrived
-      const b = !upload && method !== "GET" && method !== "HEAD" ? await body(req) : {};
+      const b = !upload && method !== "GET" && method !== "HEAD" ? await body(req, p.startsWith("/api/export/") && auth.user(tk) ? 6 * 1024 * 1024 : undefined) : {};
       const user = auth.user(tk), who = { ip, device: deviceName(req.headers["user-agent"]), dev: /^[\w-]{20,60}$/.test(cookies[MARK] || "") ? cookies[MARK] : "" };
       if (user) { auth.seen(tk, user, who); if (method === "GET" && !auth.kept(tk)) res.setHeader("X-Keep", "0"); }   // "keep me signed in" was off: nothing stays on this device
       if (r.level === "open") limit("open", 240); else { if (!user) return json(res, 401, { error: "login" }); if (user.must_change && !(p === "/api/me" && method === "PUT")) throw fail(403, "غيّر كلمة السر أولاً|Change your password first", "password"); if (!access.allows(user, r.level)) throw fail(403, "لا تملك صلاحية لهذا|You don't have access to this"); }
@@ -121,6 +121,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
         // a random mark that tells a known device from a new one. It opens nothing
         markDevice(){ if (!who.dev) { who.dev = token(18); cookie(MARK, who.dev, 400 * 86400); } },
         file(f){ c.sent = true; sendFile(req, res, path.join(dir, "files", f.path), { type: f.mime, name: f.name, cache: "private, no-cache" }); }, download(f, name){ c.sent = true; sendFile(req, res, f, { type: "application/octet-stream", name, inline: false, cache: "no-store" }); },
+        bytes(b, type, name){ c.sent = true; res.setHeader("Content-Type", type); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `attachment; filename="${name}"`); res.end(b); },
         pdf(b, name){ c.sent = true; res.setHeader("Content-Type", "application/pdf"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, image(b, name){ c.sent = true; res.setHeader("Content-Type", "image/png"); res.setHeader("Cache-Control", "no-store"); res.setHeader("Content-Disposition", `inline; filename="${name.replace(/[^\w.-]/g, "_")}"`); res.end(b); }, html(h){ c.sent = true; res.setHeader("Content-Type", TYPES[".html"]); res.setHeader("Cache-Control", "no-store"); res.end(h); } };
       const out = (method === "POST" || method === "PUT") && !upload && user && c.b._req ? await once(r, c, p) : await r.fn(c); if (!c.sent) json(res, 200, out ?? {}); return;
     }

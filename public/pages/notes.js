@@ -146,3 +146,6 @@ export const shareForm = (n, name = "note-share") => form(name, `<input type="hi
   <fieldset class="who1"><legend>${L("مع من؟", "With whom?")}</legend>${people().filter((u) => u.id !== S.boot.user.id).map((u) => check("people[]", `<span class="pn">${face(u.id)}${esc(u.name[S.lang])}</span>`, n.people.includes(u.id), u.id)).join("")}</fieldset><div class="who2">${check("can_edit", L("يمكنهم الكتابة فيها معي", "They can write in it with me"), n.can_edit)}</div>`, L("حفظ", "Save"));
 A["note-share"] = () => dlg(L("المشاركة", "Sharing"), shareForm(E.d));
 F["note-share"] = async (b) => { await put(`/notes/${b.id}/share`, { share: b.share, people: b.people || [], can_edit: b.can_edit }); shut(); toast(b.share === "me" ? L("أصبحت خاصة بك", "Only you see it now") : L("تمت المشاركة", "Shared")); again(); };
+
+/* private notes stay out of a file unless you are on the private tab */
+P.notes.out = (d) => { const l = d.filter(inTab).filter((n) => n.share !== "me" || N.tab === "me"); return { filters: [N.tag, N.q], parts: [["", [[L("العنوان", "Title")], [L("النص", "Text")], [L("اليوم", "Day"), "date"], [L("كتبها", "By")]], l.map((n) => [n.title, [n.text, ...n.items.map((x) => `${x.done ? "✓" : "-"} ${x.text}`)].filter(Boolean).join("\n"), n.day, user(n.owner_id)])]] }; };

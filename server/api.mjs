@@ -22,6 +22,7 @@ import { writerRoutes } from "./writer.mjs";
 import { startRoutes } from "./start.mjs";
 import { contractRoutes, TERMS } from "./contracts.mjs";
 import { followRoutes } from "./follow.mjs";
+import { exportRoutes } from "./export.mjs";
 
 const KINDS = ["post", "reel", "story", "design", "print", "other"], JOBS = ["photographer", "editor", "designer", "social"];
 const CATS = ["transport", "subscriptions", "equipment", "print", "rent", "ads", "salary", "other", "draw"];
@@ -621,6 +622,7 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   const daily = dailyRoutes({ on, db, money, broadcast, h: { id, row, can, no, tasks, shootsOut, stepLines, person, KINDS, CATS } });
   aheadRoutes({ on, db, money, daily }); writerRoutes({ on, db, leads, h: { row, can, client } });
   const start = startRoutes({ on, db, notes, broadcast, h: { row, id, newClient, starter } });
+  exportRoutes({ on, db });
   const call = sheetRoutes({ on, db, notes, broadcast, h: { row, id, can, no, nf, shoot, portal, cname, ver, sameAs } });
   const deals = contractRoutes({ on, db, money, notes, broadcast, h: { row, id, client, newClient, accept, who: access.who } }), follow = followRoutes({ on, db, broadcast, h: { row, id, can, no } });
   const round = roundRoutes({ on, db, money, broadcast, h: { row, tasks, shootsOut, usedIn, doneIn, rate, repeatsDue: () => daily.repeatsDue(), can, lateCount: (u) => daily.lateCount(u), toConfirm: () => sessions.toConfirm() } });

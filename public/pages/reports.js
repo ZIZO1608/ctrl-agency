@@ -2,6 +2,7 @@
 import { S, $, L, esc, can, get, put, icon, btn, kv, list, fld, pair, tabs, monthNav, table, bar, form, dlg, shut, toast, copy, A, F, P, go, refresh, today, day, month, m$, hrs, clock, KIND, user, people, wa, site, mark, face } from "/lib.js";
 import { CAT } from "/pages/money.js";
 import { timeRows } from "/pages/work.js";
+import { timePart } from "/pages/time.js";
 const R = { m: "" };
 const nums = (l) => `<div class="nums">${l.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join("")}</div>`;
 const N = (n) => `<bdi>${n}</bdi>`, stars = (r) => (r == null ? L("لا يوجد", "None") : `<bdi dir="ltr">${r.toFixed(1)}/5</bdi>`);
@@ -50,3 +51,19 @@ const storyUrl = (c) => `${site()}/c/${c.portal}/story/${R.m}`, story = (c) => (
 A["story-see"] = async () => { const c = await get(`/clients/${R.c.client_id}`); open(storyUrl(c), "_blank", "noopener"); };
 A["story-send"] = async () => { const c = await get(`/clients/${R.c.client_id}`); open(wa(c.phone, story(c)), "_blank", "noopener"); };
 A["rep-send"] = async () => { const c = await get(`/clients/${R.c.client_id}`), u = `${site()}/api/p/${c.portal}/report/${R.m}`; open(wa(c.phone, c.lang === "en" ? `Hello, here is your report from CTRL for ${R.m}:\n${u}` : `مرحبا، هذا تقريركم من كنترول لشهر ${R.m}:\n${u}`), "_blank", "noopener"); };
+
+/* ---- export ---- */
+const PER = () => [[L("الاسم", "Name")], [L("أعمال منتهية", "Finished"), "num", 1], [L("بالوقت", "On time"), "pct"], [L("تعديلات", "Changes"), "num", 1], [L("ساعات المهام", "Task hours"), "hours", 1], [L("ساعات التصوير", "Shoot hours"), "hours", 1], [L("جلسات تصوير", "Shoots"), "num", 1]], DONE1 = (c, k) => (c.quota[k] ? `${c.done[k]}/${c.quota[k]}` : String(c.done[k]));
+const OUT = {
+  agency: (d) => ({ title: L("تقرير الوكالة", "Agency report"), sub: month(d.month), stats: [[L("الربح", "Profit"), "money", d.profit], [L("الدخل", "Income"), "money", d.income], [L("المصاريف", "Expenses"), "money", d.costs], [L("قبضنا فعلاً", "Actually received"), "money", d.received]], parts: [
+    [L("الربح من كل زبون", "Profit from each client"), [[L("الزبون", "Client")], [L("الدخل", "Income"), "money", 1], [L("مصاريفه", "Costs"), "money", 1], [L("الربح", "Profit"), "money", 1], [L("الساعات", "Hours"), "hours", 1], [L("الربح بالساعة", "Profit per hour"), "money"]], d.clients.map((c) => [c.name, c.income, c.costs, c.profit, c.hours || null, c.per_hour])],
+    [L("أجور الفريق", "Team pay"), [[L("الاسم", "Name")], [L("بوستات", "Posts"), "num"], [L("ريلز", "Reels"), "num"], [L("تصوير", "Shoots"), "num"], [L("مستحق", "Due"), "money", 1], [L("مدفوع", "Paid"), "money", 1]], [...d.team.filter((x) => x.due || x.paid).map((x) => [user(x.user_id), x.posts, x.reels, x.shoots, x.due, x.paid]), ...d.outside.map((x) => [x.name, null, null, x.shoots, x.due, x.paid])]],
+    [L("المصاريف", "Expenses"), [[L("النوع", "Type")], [L("المبلغ", "Amount"), "money", 1]], Object.entries(d.cats).filter(([k]) => k !== "draw").sort((a, b) => b[1] - a[1]).map(([k, v]) => [CAT()[k], v])],
+    [L("العمل", "The work"), [[L("البند", "Item")], [L("العدد", "Count"), "num"]], [[L("أعمال منتهية", "Finished work"), d.work.done], [L("جلسات تصوير", "Shoots"), d.work.shoots], [L("مرات التعديل", "Times changed"), d.work.revisions], [L("مهام مفتوحة الآن", "Open tasks now"), d.work.open]]]] }),
+  clients: (d) => ({ title: L("تقرير الزبائن", "Clients report"), sub: month(R.m), parts: [["", [[L("الزبون", "Client")], [L("بوستات", "Posts"), "tag"], [L("ريلز", "Reels"), "tag"], [L("تصوير", "Shoots"), "num", 1], [L("التقييم من 5", "Rating of 5"), "score"]], d.map((c) => [c.client, DONE1(c, "posts"), DONE1(c, "reels"), c.done.shoots, c.rating])]] }),
+  client: (d) => ({ title: `${L("تقرير", "Report")} ${d.client}`, sub: month(d.month), stats: [[L("أعمال منتهية", "Finished work"), "num", d.items.length], [L("بوستات", "Posts"), "tag", DONE1(d, "posts")], [L("ريلز", "Reels"), "tag", DONE1(d, "reels")], [L("تصوير", "Shoots"), "num", d.done.shoots], ...(d.rating == null ? [] : [[L("التقييم من 5", "Rating of 5"), "score", d.rating]])], parts: [[L("ما سلّمناه", "What we delivered"), [[L("العمل", "Work")], [L("النوع", "Type"), "tag"], [L("التاريخ", "Date"), "date"]], d.items.map((x) => [x.title, KIND()[x.kind], x.done_at.slice(0, 10)])], [L("التصوير القادم", "Coming shoots"), [[L("التصوير", "Shoot")], [L("التاريخ", "Date"), "date"]], d.next.map((x) => [x.title, x.date])]] }),
+  team: (d) => ({ title: L("تقرير الفريق", "Team report"), sub: month(R.m), parts: [["", PER(), d.map((x) => [user(x.user_id), x.done, x.on_time, x.revisions, x.hours, x.shoot_hours, x.shoots])]] }),
+  member: (d) => ({ title: `${L("تقرير", "Report")} ${user(d.user_id)}`, sub: month(d.month), stats: [[L("أعمال منتهية", "Finished work"), "num", d.done], ...(d.on_time === null ? [] : [[L("تسليم بالوقت", "On time"), "pct", d.on_time]]), [L("ساعات على المهام", "Hours on tasks"), "hours", d.hours], [L("ساعات تصوير", "Shooting hours"), "hours", d.shoot_hours]], parts: [
+    [L("الأعمال المنتهية", "Finished work"), [[L("المهمة", "Task")], [L("الزبون", "Client")], [L("النوع", "Type"), "tag"], [L("انتهت", "Finished"), "date"], [L("تعديلات", "Changes"), "num", 1], [L("الساعات", "Hours"), "hours", 1]], d.tasks.map((t) => [t.title, t.client, KIND()[t.kind], t.done_at.slice(0, 10), t.revisions, t.hours || null])], timePart(L("سجل الوقت", "Time log"), d.entries)] })
+};
+P.reports.out = (d, t = first()) => (!OPEN[t] ? OUT.member(d) : (OUT[t] || OUT.agency)(d));

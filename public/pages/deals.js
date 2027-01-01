@@ -68,3 +68,6 @@ A.fup = async (v) => { const [k, i] = v.split(":"), l = D.f || (await get("/foll
 // the window opens with the press, or the phone blocks it. It is counted only when WhatsApp really opened
 F.fup = async (b) => { const x = D.fx, w = open("", "_blank"); try { await post(`/follow/${x.k}/${x.id}`, { do: "sent" }); } catch (e) { if (w) w.close(); throw e; } const u = wa(x.phone, b.text); if (w) { w.opener = null; w.location = u; } else location.href = u; S.dirty = false; shut(); refresh.page(); };
 A["fup-later"] = async (v) => { await post(`/follow/${v.replace(":", "/")}`, { do: "later" }); shut(); refresh.page(); };
+
+const CST = (k) => (k.status === "signed" ? (k.ends && k.ends < today() ? [L("انتهى", "Ended"), ""] : [L("موقّع", "Signed"), "ok"]) : k.status === "sent" ? [L("بانتظار التوقيع", "Waiting to be signed"), "half"] : k.status === "void" ? [L("ملغى", "Cancelled"), ""] : [L("مسودة", "Draft"), ""]);
+export const contractsOut = (l) => ({ title: L("العقود", "Contracts"), parts: [["", [[L("مع", "With")], [L("الرقم", "Number")], [L("الحالة", "Status"), "tag"], [L("يبدأ", "Starts"), "date"], [L("ينتهي", "Ends"), "date"], [L("السعر", "Price")]], l.map((k) => [k.to_name, k.number || "", CST(k), k.starts, k.ends, k.price])]] });

@@ -28,7 +28,7 @@ const SW = () => ({
 const GRP = () => [[L("العمل اليومي", "Daily work"), ["tasks", "plan", "shoots", "clients", "team"]], [L("المال", "Money"), ["prices", "money", "profit"]], [L("النظام", "System"), ["settings", "users", "leads"]]];
 const FIX = { employee: [], admin: ["tasks", "plan", "shoots", "clients", "team", "prices", "money", "profit", "settings", "users"], manager: ["tasks", "plan", "shoots", "clients", "team", "prices", "money", "profit", "settings", "users", "leads"] };
 const may1 = (k) => dev() || can(k), covers = (l) => l.every(may1);   // nobody gives more than they have
-const roleOf = (u) => (u.level === "employee" && u.role ? `r${u.role}` : u.level), roleName = (u) => (u.role_name ? u.role_name[S.lang] : LV()[u.level]);
+export const roleOf = (u) => (u.level === "employee" && u.role ? `r${u.role}` : u.level), roleName = (u) => (u.role_name ? u.role_name[S.lang] : LV()[u.level]);
 const baseOf = (v) => (v[0] === "r" ? (AC.d.roles.find((r) => `r${r.id}` === v) || { can: [] }).can : FIX[v]), asked = (v) => (v[0] === "r" ? { level: "employee", role_id: Number(v.slice(1)) } : { level: v, role_id: null });
 const short = (l) => l.map((k) => SW()[k][2]).join(L("، ", ", ")), brief = (v) => (LVX()[v] ? LVX()[v] : baseOf(v).length ? cap(short(baseOf(v))) : L("عمله فقط", "Their own work only"));
 const cap = (t) => t[0].toUpperCase() + t.slice(1);

@@ -1,5 +1,6 @@
 /* Late work, one card at a time: shoots nobody answered about, then tasks past their day. */
 import { S, $, L, esc, get, post, put, del, icon, btn, list, fld, form, dlg, shut, ask, toast, A, F, P, refresh, today, addDays, workday, day, STAGE, user, mark, face, faces, tmark, hue, kico, KIND, count, frames, CR } from "/lib.js";
+import { taskPart, shootPart } from "/pages/work.js";
 const Z = { seen: new Set(), skip: new Set(), left: 0 };
 const key = (x) => `${x.shoot ? "s" : "t"}${x.id}`;
 const ago = (d) => { const n = Math.round((Date.parse(today()) - Date.parse(d)) / 864e5); return `${L("متأخرة منذ ", "")}${count(n, "يوم", "يومين", "أيام", "يوماً", "day", "days")}${L("", " late")}`; };
@@ -24,3 +25,5 @@ A["lt-move"] = async (v) => { const k = v.indexOf(":"), to = v.slice(k + 1); awa
 A["lt-day"] = (v) => dlg(L("يوم آخر", "Another day"), form("lt-day", `<input type="hidden" name="id" value="${v}">${fld("due", L("التسليم", "Due"), { type: "date", v: workday(2), req: true, ex: `min="${today()}"` })}`, L("حفظ", "Save")));
 F["lt-day"] = async (b) => { shut(); await A["lt-move"](`${b.id}:${b.due}`); };
 A["lt-no"] = async (v) => { if (await ask(L("حذف هذه المهمة لأنها لم تعد مطلوبة؟", "Delete this task because it's no longer needed?"), L("حذف", "Delete"), { danger: true })) { await del(`/tasks/${v}`); await refresh.page(); } };
+
+P.late.out = (d) => ({ parts: [taskPart(L("المهام المتأخرة", "Late tasks"), d.tasks), shootPart(L("تصوير بانتظار الجواب", "Shoots waiting for an answer"), d.shoots)] });

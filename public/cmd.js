@@ -1,5 +1,6 @@
 /* Ctrl K: one box that finds a client, a task or a page, and starts the common actions. */
 import { S, $, L, esc, can, get, icon, A, go, day, today, mark, face, tmark, people, STAGE, plain } from "/lib.js";
+import { has, now } from "/out.js";
 const C = { rows: [], at: 0, all: [] };
 const both = (f) => { const l = S.lang; S.lang = "ar"; const a = f(); S.lang = "en"; const b = f(); S.lang = l; return [a, b]; };
 const act = (ic, f, run, key) => { const [ar, en] = both(f); return { g: 0, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: S.lang === "ar" ? ar : en, k: `${ar} ${en}`, run, key }; };
@@ -24,6 +25,7 @@ export function base(pages) {
     ...(S.boot.timer ? [S.boot.timer.paused ? act("play", () => L("متابعة العمل", "Continue working"), () => A.tgo(), "T") : act("pause", () => L("استراحة", "Pause the timer"), () => A.tpause(), "T"), act("square", () => L("إيقاف المؤقت", "Stop the timer"), () => A.stop())] : []),
     act("download", () => L("تنزيل التطبيق", "Install the app"), () => go("#/install")),
     act("keyboard", () => L("اختصارات الكيبورد", "Keyboard shortcuts"), () => A.keys(), "?"),
+    ...(has(...now.page()) ? [act("file-down", () => L("تصدير هذه الصفحة", "Export this page"), () => A.out(), "X")] : []),
     act("compass", () => L("جولة تعريفية", "Take the tour"), () => A.tour()),
     ...both(pages)[0].map(([k, ar, ic], i) => { const en = both(pages)[1][i][1]; return { g: 1, pic: `<i class="mk n">${icon(ic, "sm")}</i>`, t: L(ar, en), k: `${ar} ${en}`, run: () => go(`#/${k}`) }; }),
     ...(can("clients") ? S.boot.clients.map((c) => ({ g: 2, pic: mark(c.id, c.name), t: c.name, s: c.active ? "" : L("متوقف", "Stopped"), k: `${c.name} ${c.phone || ""}`, run: () => go(`#/client/${c.id}`) })) : []),

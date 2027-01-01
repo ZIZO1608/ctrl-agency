@@ -5,6 +5,7 @@ import "/pick.js";
 import "/when.js";
 import { find, wire } from "/cmd.js";
 import { keys, num } from "/keys.js";
+import { has, now } from "/out.js";
 import { D, door, doors, keyIn, linkIn, openLink } from "/door.js";
 import "/pages/work.js";
 import { controls } from "/pages/time.js";
@@ -181,7 +182,8 @@ async function draw(top, live = false) {
 // the tab is behind another one: only the numbers change, the rest is loaded when someone looks
 const later = (chat) => { if (!S.boot) return; if (chat) S.boot.chat = (S.boot.chat || 0) + 1; else S.boot.unread++; frame(); bell(); tick(); };
 let bellN = 0;
-function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; fit($("top")); bell(); }
+now.page = () => [V.page, V.data, V.args];
+function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}${!pg.own && has(pg, data, V.args) ? `<button type="button" class="ic outb" data-a="out" data-tour="export" aria-label="${L("تصدير Excel أو PDF أو صورة", "Export to Excel, PDF or a picture")}" title="${L("تصدير Excel أو PDF أو صورة", "Export to Excel, PDF or a picture")}">${icon("file-down")}</button>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; fit($("top")); bell(); }
 function bell() { bellN = S.boot.unread; const b = $("bell"); if (b) { b.classList.toggle("on", bellN > 0); b.querySelector("i").textContent = bellN > 9 ? "9+" : bellN || ""; } }
 refresh.page = () => draw(false);
 A.bell = async () => {

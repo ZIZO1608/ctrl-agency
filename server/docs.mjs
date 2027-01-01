@@ -79,6 +79,8 @@ async function start(){
 export const pdf = (html) => paper(html, (page) => page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }));
 export const sheet = (html) => paper(html, (page) => page.pdf({ format: "A4", landscape: true, printBackground: true, preferCSSPageSize: true }));
 export const image = (html, shape) => paper(html, (page) => page.screenshot({ type: "png", fullPage: shape === "tall" }), shape === "tall" ? { viewport: { width: 540, height: 400 }, deviceScaleFactor: 2 } : { viewport: { width: 1123, height: 794 }, deviceScaleFactor: 2.5 });
+/* a list as a picture: as tall as its rows, inside what a browser can draw */
+export const shot = (html, width, scale) => paper(html, async (page) => { const b = await page.locator("body").boundingBox(), h = Math.ceil(b.height); return page.screenshot({ type: "png", fullPage: true, ...(h * scale > 16000 ? { clip: { x: 0, y: 0, width, height: Math.floor(16000 / scale) } } : {}) }); }, { viewport: { width, height: 300 }, deviceScaleFactor: scale });
 async function paper(html, take, size = {}){
   if (busy >= 2) { if (waiting.length > 20) throw fail(503, "السيرفر مشغول، جرّب بعد لحظات|The server is busy, try again in a moment"); await new Promise((r) => waiting.push(r)); }
   busy++; clearTimeout(idle);

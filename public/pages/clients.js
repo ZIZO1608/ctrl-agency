@@ -2,6 +2,7 @@
 import { S, $, L, esc, can, to, get, post, put, del, icon, ib, btn, kv, list, fld, pair, check, table, link, bar, dlg, shut, form, ask, toast, copy, A, F, I, P, go, refresh, today, day, month, m$, usd, KIND, STAGE, user, wa, site, mark, tmark, face, frames, CR, count, fmt, isLate, hrs } from "/lib.js";
 import { asks, told, clientDeals } from "/pages/deals.js";
 import { nextStep } from "/pages/round.js";
+import { taskPart, shootPart } from "/pages/work.js";
 import { ctabs, answer, starsOf } from "/pages/cal.js";
 const C = { cur: null, q: "" };
 const lang = (v) => fld("lang", L("لغة الزبون", "Client's language"), { options: [["ar", "العربية"], ["en", "English"]], v: v || S.lang });
@@ -69,3 +70,15 @@ A["ref-new"] = (v) => { C.open = Number(v); dlg(L("ريفرنس جديد", "New 
 F.ref = async (b) => { await post("/refs", b); shut(); refresh.page(); }; A["ref-del"] = async (v) => { if (await ask(L("حذف الرابط؟", "Delete this link?"), L("حذف", "Delete"), { danger: true })) { await del(`/refs/${v}`); refresh.page(); } };
 A["folder-new"] = (v) => dlg(L("مجلد جديد", "New folder"), form("folder", `<input type="hidden" name="client_id" value="${v}">${fld("name", L("الاسم", "Name"), { req: true })}`, L("حفظ", "Save"))); A["folder-edit"] = (v) => { const i = v.indexOf(":"); dlg(L("تغيير الاسم", "Rename"), form("folder", `<input type="hidden" name="id" value="${v.slice(0, i)}">${fld("name", L("الاسم", "Name"), { v: v.slice(i + 1), req: true })}`, L("حفظ", "Save"))); };
 F.folder = async (b) => { await (b.id ? put(`/folders/${b.id}`, b) : post("/folders", b)); shut(); refresh.page(); }; A["folder-del"] = async (v) => { await del(`/folders/${v}`); refresh.page(); };
+
+/* ---- export ---- */
+const MOOD = (p) => (p ? [[L("يحتاج تدخلاً", "Needs you"), L("انتبه له", "Keep an eye"), L("ممتاز", "All good")][p.level], ["bad", "half", "ok"][p.level]] : null), of = (a, n) => (n ? `${a}/${n}` : String(a || 0));
+P.clients.out = ([d]) => {
+  const owe = d.some((c) => c.balance !== null), fee = can("prices", "money") && d.some((c) => c.fee), row = (c) => [c.name, c.package || "", c.phone || "", of(c.planned.posts, c.posts), of(c.planned.reels, c.reels), c.rating, MOOD(c.pulse), ...(fee ? [c.fee] : []), ...(owe ? [c.balance] : [])];
+  const cols = [[L("الزبون", "Client")], [L("الباقة", "Package")], [L("واتساب", "WhatsApp"), "tag"], [L("بوستات", "Posts"), "tag"], [L("ريلز", "Reels"), "tag"], [L("التقييم من 5", "Rating of 5"), "score"], [L("الوضع", "How it goes"), "tag"], ...(fee ? [[L("الاشتراك", "Monthly fee"), "money", 1]] : []), ...(owe ? [[L("عليه", "Owes"), "money", 1]] : [])];
+  return { stats: [[L("زبائن حاليون", "Current clients"), "num", d.filter((c) => c.active).length], ...(owe ? [[L("المتبقي عليهم", "Still owed"), "money", d.reduce((a, c) => a + Math.max(0, c.balance || 0), 0)]] : [])], parts: [[L("الزبائن الحاليون", "Current clients"), cols, d.filter((c) => c.active).map(row)], [L("زبائن متوقفون", "Stopped clients"), cols, d.filter((c) => !c.active).map(row)]] };
+};
+P.client.out = (c) => ({ title: c.name, sub: month(today().slice(0, 7)), stats: [[L("بوستات هذا الشهر", "Posts this month"), "tag", of(c.planned.posts, c.posts)], [L("ريلز هذا الشهر", "Reels this month"), "tag", of(c.planned.reels, c.reels)], ...(c.balance === null ? [] : [[c.balance < 0 ? L("له رصيد", "Credit") : L("عليه الآن", "Owes now"), "money", Math.abs(c.balance)]])], parts: [taskPart(L("المهام المفتوحة", "Open tasks"), c.tasks), shootPart(L("التصوير القادم", "Coming shoots"), c.coming),
+  can("money") && [L("الفواتير", "Invoices"), [[L("الرقم", "Number")], [L("الشهر", "Month"), "tag"], [L("الاستحقاق", "Due"), "date"], [L("الحالة", "Status"), "tag"], [L("المجموع", "Total"), "money", 1], [L("المتبقي", "Owed"), "money", 1]], c.invoices.map((v) => [v.number || "", v.month ? month(v.month) : null, v.due, v.status === "void" ? L("ملغاة", "Cancelled") : v.status === "draft" ? L("مسودة", "Draft") : !v.open ? [L("مدفوعة", "Paid"), "ok"] : v.due < today() ? [L("متأخرة", "Late"), "bad"] : L("غير مدفوعة", "Unpaid"), v.status === "void" ? 0 : v.total, v.status === "issued" ? v.open : 0])],
+  can("money") && [L("الدفعات", "Payments"), [[L("الرقم", "Number")], [L("التاريخ", "Date"), "date"], [L("المبلغ", "Amount"), "cash"], [L("بالدولار", "In dollars"), "money", 1]], c.payments.filter((p) => !p.void).map((p) => [p.number, p.date, [p.currency, p.amount], p.usd])]] });
+P.refs.out = (d) => ({ parts: [["", [[L("الزبون", "Client")], [L("المجلد", "Folder")], [L("العنوان", "Title")], [L("الرابط", "Link")], [L("ملاحظة", "Note")]], d.flatMap((c) => c.folders.flatMap((f) => f.refs.map((r) => [c.name, f.name, r.title || "", r.url, r.note || ""])))]] });

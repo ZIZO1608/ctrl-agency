@@ -1,6 +1,6 @@
 /* Settings, prices, and the developer page. Accounts and security are in account.js. */
 import { S, $, L, esc, can, get, post, put, del, icon, btn, kv, list, fld, pair, check, tabs, form, dlg, shut, ask, toast, copy, A, F, I, P, refresh, m$, stamp, site, user, KIND, kico, count } from "/lib.js";
-import { accounts, onePerson, security, load1, ready1 } from "/pages/account.js";
+import { accounts, onePerson, security, load1, ready1, roleName } from "/pages/account.js";
 const DAYS = () => [[6, L("السبت", "Saturday")], [0, L("الأحد", "Sunday")], [1, L("الاثنين", "Monday")], [2, L("الثلاثاء", "Tuesday")], [3, L("الأربعاء", "Wednesday")], [4, L("الخميس", "Thursday")], [5, L("الجمعة", "Friday")]];
 const OPEN = { agency: ["settings"], prices: ["settings", "prices"], templates: ["settings"], team: ["users"], security: ["users"], dev: ["dev"] }, first = () => (can("settings") ? "agency" : can("users") ? "team" : "dev");
 P.settings = {
@@ -70,3 +70,6 @@ A.item = (v) => {
 F.item = async (b) => { const { k, id, ...r } = b; await (id ? put(`/lists/${k}/${id}`, r) : post(`/lists/${k}`, r)); await refresh.boot(); shut(); refresh.page(); };
 
 A["err-clear"] = async () => { await post("/dev/errors/clear"); refresh.page(); }; A.backup = async () => { await post("/dev/backup"); toast(L("تم حفظ نسخة", "Backup saved")); refresh.page(); };
+
+P.settings.out = (d, t = first(), i) => (t === "team" && !i && d.users ? { title: L("الحسابات", "People"), parts: [["", [[L("الاسم", "Name")], [L("اسم الدخول", "Username")], [L("الدور", "Role")], [L("الهاتف", "Phone"), "tag"], [L("الحالة", "Status"), "tag"]], d.users.map((u) => [u.name[S.lang], u.username, roleName(u), u.phone || null, u.active ? [L("يعمل", "Active"), "ok"] : [L("متوقف", "Stopped"), ""]])]] }
+  : t === "prices" ? { title: L("الباقات والأسعار", "Packages and prices"), parts: [["", [[L("الباقة", "Package")], [L("بوستات", "Posts"), "num"], [L("ريلز", "Reels"), "num"], [L("ستوري بالأسبوع", "Stories a week"), "num"], [L("جلسات تصوير", "Shoots"), "num"], ...(can("prices") ? [[L("السعر", "Price"), "money"]] : [])], S.boot.packages.filter((p) => p.active).map((p) => [p.name, p.posts, p.reels, p.stories, p.shoots, ...(can("prices") ? [p.price] : [])])]] } : null);
