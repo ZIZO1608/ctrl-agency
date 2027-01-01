@@ -1,5 +1,5 @@
 /* The guided tours: what they say and where they point. Loaded only when someone opens a tour. Text is edited here. */
-import { S, $, can, mayGo, go, A } from "/lib.js";
+import { S, $, can, mayGo, go, A, today, addMonths } from "/lib.js";
 const t = (id) => `[data-tour="${id}"]`, step = (target, ar, arText, en, enText, more = {}) => ({ ...(target ? { target: t(target) } : {}), title: { ar, en }, text: { ar: arText, en: enText }, ...(more.path && !more.when ? { when: () => mayGo(more.path) } : {}), ...more });
 const wide = () => matchMedia("(min-width:821px)").matches, phone = () => !wide(), client = () => (S.boot.clients.find((c) => c.active) || {}).id;
 
@@ -49,7 +49,8 @@ export const tours = () => [
     step("tools", "إضافة زبون", "اختر الباقة فتُملأ الأعداد والسعر وحدها، ويمكنك تعديلها لهذا الزبون.", "Add a client", "Choose a package and the numbers and price fill in. You can change them for this client."),
     ...(client() ? [
       step("client-package", "كم بقي من الباقة؟", "كل مربع قطعة من الباقة. الممتلئ مستعمل هذا الشهر، والأحمر زيادة عن الاتفاق.", "What is left in the package", "Each frame is one piece. Filled ones are used this month, red ones go beyond the agreement.", { path: `#/client/${client()}`, optional: true }),
-      step("client-link", "رابط خاص للزبون", "يفتحه بدون كلمة سر ليرى العمل ويوافق أو يطلب تعديلاً، ويقيّم الشهر.", "A private link for the client", "It opens without a password. They see the work, approve it or ask for changes, and rate the month.", { path: `#/client/${client()}` })] : [])
+      step("client-link", "رابط خاص للزبون", "يفتحه بدون كلمة سر ليرى العمل ويوافق، أو يكتب ملاحظته على الثانية نفسها من الفيديو، ويقيّم الشهر.", "A private link for the client", "It opens without a password. They see the work and approve it, or write a note on the exact second of a video, and rate the month.", { path: `#/client/${client()}` }),
+      step("rep-story", "قصة الشهر", "شاشات متحركة عن شهر الزبون، بدون أسعار. شاهدها ثم أرسلها بواتساب، ويستطيع مشاركتها كصورة.", "The month's story", "Moving screens about the client's month, without prices. Watch it, then send it on WhatsApp. They can share it as a picture.", { path: `#/reports/client/${addMonths(today().slice(0, 7), -1)}/${client()}`, optional: true })] : [])
   ] },
   { id: "calendars", path: "#/calendars", title: { ar: "تقاويم الزبائن", en: "Client calendars" }, description: { ar: "من الفكرة حتى موافقة الزبون", en: "From the idea to the client's approval" }, steps: [
     step("cal-cards", "شهر كل زبون بنظرة", "كل لون نوع: بوست أو ريل أو تصوير. والكلمة في الأعلى تخبرك أين وصل: أُرسل، أو وافق، أو طلب تعديلاً.", "Every client's month at a glance", "Each colour is a kind: a post, a reel, a shoot. The word at the top says where it stands: sent, approved, or a change asked."),
@@ -68,7 +69,8 @@ export const tours = () => [
   { id: "load", path: "#/time/load", title: { ar: "من عنده وقت؟", en: "Who is free?" }, description: { ar: "توزيع العمل وساعات الزبائن", en: "Sharing the work, and client hours" }, steps: [
     step("load-pick", "من يأخذ العمل القادم؟", "الأكثر فراغاً هذا الأسبوع لكل نوع عمل.", "Who takes the next job?", "The person with the most free time this week, for each kind of work.", { optional: true }),
     step("load-grid", "أسبوع الفريق", "كل مربع يوم، وكلما امتلأ زاد العمل. الأحمر فوق الطاقة. اضغط على شخص لترى عمله.", "The team's week", "Each box is a day, and it fills up with work. Red is too much. Press a person to see their work."),
-    step("tab-clients", "ساعات كل زبون", "كم ساعة عملنا وكم تغطي باقته. يصلك تنبيه قبل أن تنتهي.", "Hours for each client", "How many hours we worked and how many the package covers. You get a note before they run out.")
+    step("tab-clients", "ساعات كل زبون", "كم ساعة عملنا وكم تغطي باقته. يصلك تنبيه قبل أن تنتهي.", "Hours for each client", "How many hours we worked and how many the package covers. You get a note before they run out."),
+    step("tab-fit", "نأخذ زبوناً جديداً؟", "قبل أن تقول نعم: اختر الباقة، والنظام يقول إن كان وقت الفريق يكفي.", "Take a new client?", "Before you say yes: choose the package, and the system says if the team has the time.")
   ] },
   { id: "late", path: "#/late", title: { ar: "العمل المتأخر", en: "Late work" }, description: { ar: "قرار واحد لكل عمل متأخر", en: "One decision for each late thing" }, steps: [
     step("late-card", "واحدة واحدة", "انتهت، أو إلى الغد، أو لم تعد مطلوبة. اضغط زراً وتأتي التالية وحدها.", "One at a time", "Done, tomorrow, or not needed. Press a button and the next one comes by itself.", { optional: true }),

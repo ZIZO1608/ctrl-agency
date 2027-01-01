@@ -285,6 +285,11 @@ ALTER TABLE users ADD COLUMN pass_by INTEGER;                          -- who ty
 INSERT INTO roles(name_ar,name_en,can,created_at) VALUES
   ('منسّق','Coordinator','["tasks","plan","shoots","clients","team"]',strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   ('محاسب','Accountant','["clients","prices","money"]',strftime('%Y-%m-%dT%H:%M:%fZ','now'));
+`,
+`
+-- notes at a second of a video. No user means the client wrote it
+CREATE TABLE marks (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, file_id INTEGER REFERENCES files(id) ON DELETE CASCADE, at INTEGER NOT NULL, note TEXT NOT NULL, user_id INTEGER REFERENCES users(id), done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL) STRICT;
+CREATE INDEX mark_task ON marks(task_id);
 `
 ];
 

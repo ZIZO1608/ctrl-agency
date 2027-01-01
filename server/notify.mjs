@@ -15,7 +15,7 @@ export function makeNotify(db, broadcast, { send, access, toLive } = {}){
     db.run("INSERT INTO push_subs(endpoint,user_id,p256dh,auth,created_at,session) VALUES(?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,session=excluded.session", u.href, user.id, k.p256dh, k.auth, iso(), session);
   }
   function toDevices(id, title, body, url, tag, { from, ttl = 6 } = {}){
-    const d = { id: token(9), to: id, title, body, url, tag, from, n: waiting(id) };
+    const d = { id: token(9), to: id, title: title.slice(0, 120), body: body.slice(0, 300), url, tag, from, n: waiting(id) };
     if (toLive) toLive(id, d);   // the screens that are open now
     for (const s of db.all("SELECT * FROM push_subs WHERE user_id=?", id))
         Promise.resolve().then(() => post({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(d), { TTL: ttl * 3600, urgency: "high", timeout: 15000 }))

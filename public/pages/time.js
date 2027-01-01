@@ -1,12 +1,13 @@
 /* The work timer: what I work on now, my week as a strip of time, fixing forgotten time, and the team for management. */
-import { S, L, esc, can, to, get, post, icon, btn, ib, fld, pair, sel, opts, tabs, list, form, dlg, shut, toast, A, F, I, P, refresh, today, day, month, addDays, fmt, monthNav, hrs, clock, KIND, user, clients, clientOf, mark, face, tmark, hue, count, CR, WHAT, workName } from "/lib.js";
+import { S, L, esc, can, to, get, post, icon, btn, ib, fld, pair, sel, opts, tabs, list, form, dlg, shut, toast, A, F, I, P, refresh, today, day, month, addDays, fmt, monthNav, hrs, m$, clock, KIND, user, clients, clientOf, mark, face, tmark, hue, count, CR, WHAT, workName } from "/lib.js";
 import { timeRows } from "/pages/work.js";
+import { fit } from "/fit.js";
 const T = { day: "", d: null, tab: "me" }, H = 3600e3;
 const isDay = (d) => /^20\d\d-\d\d-\d\d$/.test(d || "") && !Number.isNaN(Date.parse(d));
 const sat = (d) => addDays(d, -((new Date(d + "T12:00:00Z").getUTCDay() + 1) % 7));
 const mine = (d) => d.user_id === S.boot.user.id;
 const now = () => Date.now() - S.skew;
-const WHO = { team: "team", of: "team", load: "team", clients: "clients|team" };
+const WHO = { team: "team", of: "team", load: "team", clients: "clients|team", fit: "clients|team" };
 P.time = {
   may: (t) => !WHO[t] || can(...WHO[t].split("|")),
   topics: ["time", "tasks", "shoots"], title: () => (T.tab === "me" ? L("وقتي", "My time") : L("وقت الفريق", "Team time")),
@@ -14,12 +15,13 @@ P.time = {
   async load(t = "me", a, b) {
     T.tab = WHO[t] ? t : "me"; const at = T.tab === "of" ? b : a, d = isDay(at) ? at : today(); T.at = d;
     if (T.tab === "clients") return get(`/time/clients/${/^20\d\d-\d\d$/.test(a || "") ? a : today().slice(0, 7)}`); if (T.tab === "load") return get(`/time/load/${d < sat(today()) ? today() : d}`);
+    if (T.tab === "fit") { const p = (/^(\d+)-(\d+)-(\d+)-(\d+)$/.exec(a || "") || []).slice(1).map(Number); if (p.length && T.from !== a) { T.from = a; T.x = { posts: p[0], reels: p[1], stories: p[2], shoots: p[3] }; } return (T.f = await get("/time/fit")); }
     if (T.tab === "team") { const [w, l] = await Promise.all([get(`/time/team/${d}`), get("/time/live")]); return { ...w, live: l }; }
     return (T.d = await get(`/time/week/${T.tab === "of" ? Number(a) || 0 : S.boot.user.id}/${d}`));
   },
   view(d) {
-    const head = can("team", "clients") ? tabs("time", [["me", L("وقتي", "My time")], ["load", L("من عنده وقت؟", "Who is free?")], ["team", L("ساعات الفريق", "Team hours")], ["clients", L("ساعات الزبائن", "Client hours")]], T.tab === "of" ? "team" : T.tab) : "";
-    return head + (T.tab === "team" ? team(d) : T.tab === "load" ? load(d) : T.tab === "clients" ? hours(d) : week(d));
+    const head = can("team", "clients") ? tabs("time", [["me", L("وقتي", "My time")], ["load", L("من عنده وقت؟", "Who is free?")], ["team", L("ساعات الفريق", "Team hours")], ["clients", L("ساعات الزبائن", "Client hours")], ["fit", L("نأخذ زبوناً جديداً؟", "Take a new client?")]], T.tab === "of" ? "team" : T.tab) : "";
+    return head + (T.tab === "team" ? team(d) : T.tab === "load" ? load(d) : T.tab === "clients" ? hours(d) : T.tab === "fit" ? fits(d) : week(d));
   }
 };
 const weekNav = (d, base) => `<div class="mnav"><a class="ic" href="#/time/${base}/${addDays(d.from, -7)}" aria-label="${L("الأسبوع السابق", "Previous week")}">${icon("chevron-left", "flip")}</a><b>${d.from === sat(today()) ? L("هذا الأسبوع", "This week") : `${day(d.from)} - ${day(addDays(d.from, 6))}`}</b>${d.from < sat(today()) ? `<a class="ic" href="#/time/${base}/${addDays(d.from, 7)}" aria-label="${L("الأسبوع التالي", "Next week")}">${icon("chevron-right", "flip")}</a>` : ""}</div>`;
@@ -66,6 +68,28 @@ A["time-add"] = async () => {
 I.twk = (el) => { document.getElementById("twc").hidden = !el.value || /^\d+$/.test(el.value); };
 A["time-fix"] = (v) => { const e = T.d && T.d.entries.find((x) => x.id === Number(v)); if (e) dlg(L("تصحيح الوقت", "Fix the time"), `<p style="margin-bottom:14px"><b><bdi>${esc(workName(e))}</bdi></b></p>` + form("tadd", `<input type="hidden" name="replaces" value="${e.id}">${whenForm({ day: e.day, from: clock(e.start), to: clock(e.end) })}`, L("حفظ", "Save"))); };
 F.tadd = async (b) => { await post("/time/add", b); T.day = b.day; shut(); toast(L("حُفظ الوقت", "Time saved")); refresh.boot(); refresh.page(); };
+
+/* ---- can we take one more client? ---- */
+const ITEMS = () => [["reels", L("ريلز بالشهر", "Reels a month")], ["posts", L("بوستات بالشهر", "Posts a month")], ["stories", L("ستوري بالأسبوع", "Stories a week")], ["shoots", L("جلسات تصوير بالشهر", "Shoots a month")]], WORKQ = () => ({ editor: L("المونتاج", "Editing"), designer: L("التصميم", "Design"), photographer: L("التصوير", "Shooting") });
+const mix = (x) => [x.reels && count(x.reels, "ريل واحد", "ريلين", "ريلز", "ريلاً", "reel", "reels"), x.posts && count(x.posts, "بوست واحد", "بوستين", "بوستات", "بوستاً", "post", "posts"), x.stories && L(`${x.stories} ستوري بالأسبوع`, `${x.stories} ${x.stories === 1 ? "story" : "stories"} a week`), x.shoots && count(x.shoots, "جلسة تصوير واحدة", "جلستي تصوير", "جلسات تصوير", "جلسة تصوير", "shoot", "shoots")].filter(Boolean).join(L("، ", ", "));
+const hh = (h) => { const n = Math.round(h); return count(n, "ساعة", "ساعتين", "ساعات", "ساعة", "hour", "hours"); };
+function answer(d) {
+  const r = fit(d, T.x), W = WORKQ(), names = (l) => (l.length > 2 ? L("العمل كله", "All the work") : l.map((j) => W[j]).join(L(" و", " and "))), p = Math.round(r.worst.part * 100);
+  const big = { ask: L("اختر ما يطلبه الزبون", "Choose what the client wants"), unknown: L("لا نستطيع الحساب", "We can't tell"), yes: L("نعم، عندنا وقت", "Yes, we have the time"), tight: L("ممكن، لكن الوقت ضيق", "Possible, but it's tight"), no: L("لا، الوقت لا يكفي", "No, there isn't enough time") }[r.say];
+  const why = { ask: L("باقة جاهزة، أو الأعداد بالأسفل.", "A ready package, or the numbers below."), unknown: "", yes: L(`${names(r.worst.jobs)} يصل إلى ${p}% من وقت الفريق.`, `${names(r.worst.jobs)} ${r.worst.jobs.length === 2 ? "go" : "goes"} up to ${p}% of the team's time.`), tight: L(`${names(r.worst.jobs)} يصل إلى ${p}% من وقت الفريق. أي تأخير أو تعديل زائد سيظهر.`, `${names(r.worst.jobs)} ${r.worst.jobs.length === 2 ? "go" : "goes"} up to ${p}% of the team's time. Any delay or extra change will show.`), no: L(`${names(r.worst.jobs)} يحتاج ${hh(r.worst.need)} بالشهر، وعندنا ${hh(r.worst.have)}.`, `${names(r.worst.jobs)} ${r.worst.jobs.length === 2 ? "need" : "needs"} ${hh(r.worst.need)} a month, and we have ${hh(r.worst.have)}.`) }[r.say];
+  const rows = Object.entries(W).filter(([j]) => r.want[j] > 0 || r.now[j] > 0).map(([j, t]) => { const have = d.people.filter((u) => u.jobs.includes(j)).length * d.cap, full = Math.max(have, r.now[j] + r.want[j], 1); return `<li><span>${t}${have ? "" : ` <small class="late">${L("لا أحد في الفريق", "nobody in the team")}</small>`}</span><i class="${have && r.now[j] + r.want[j] > have ? "over" : ""}" style="--a:${(r.now[j] / full) * 100}%;--b:${(r.want[j] / full) * 100}%;--c:${(have / full) * 100}%"><u></u><u></u></i><span class="end">${hh(r.now[j] + r.want[j])}${have ? ` ${L("من", "of")} <bdi>${have}</bdi>` : ""}</span></li>`; }).join(""), $ = d.cost && r.hours > 0 ? r.hours * d.cost.hour + (T.x.shoots || 0) * d.cost.shoot : 0, both = d.people.filter((u) => u.jobs.filter((j) => W[j]).length > 1).length;
+  return `<div class="shot rd0 fitc ${r.say}">${CR}<p class="at w" role="status">${big}</p>${why ? `<p>${why}</p>` : ""}${r.none.length ? `<p>${L(`لا أحد في الفريق لـ${names(r.none)}، فهذا الجزء غير محسوب. إن كنتم تعتمدون على شخص من خارج الفريق، اسألوه أولاً.`, `Nobody in the team does ${names(r.none).toLowerCase()}, so that part isn't counted. If someone from outside does it, ask them first.`)}</p>` : ""}${r.less ? `<p>${L("يتسع وقتنا لـ:", "What would fit:")} <b>${mix(r.less)}</b></p>` : ""}</div>
+  ${rows ? `<ul class="fitb">${rows}</ul><p class="key"><i></i>${L("زبائننا الآن", "Our clients now")} <i class="n"></i>${L("الزبون الجديد", "The new client")}</p>` : ""}${$ ? `<p class="fitp">${L("كلفة هذا العمل علينا بالشهر، قبل المصاريف الثابتة والربح:", "What this work costs us a month, before fixed costs and profit:")} <b>${m$($)}</b></p>` : ""}${both && rows ? `<p class="mute">${L("من يعمل أكثر من نوع يُحسب وقته مرة واحدة في الجواب.", "Someone who does more than one kind of work is counted once in the answer.")}</p>` : ""}`;
+}
+function fits(d) {
+  T.x ||= { reels: 0, posts: 0, stories: 0, shoots: 0 }; const x = T.x, on = (p) => ["posts", "reels", "stories", "shoots"].every((k) => p[k] === x[k]), g = d.hours;
+  return `<div class="calc fitg"><div>${d.packages.length ? `<div class="chps" data-tour="fit-pack">${d.packages.map((p) => `<button type="button" data-a="fit-pack" data-v="${p.id}" aria-pressed="${on(p)}">${esc(p.name)}</button>`).join("")}</div>` : ""}<div data-tour="fit-nums">${ITEMS().map(([k, t]) => `<div class="stp1"><span id="fl${k}">${t}</span><button type="button" class="ic" data-a="fit-step" data-v="${k}:-1" aria-label="${L("أقل", "Less")}: ${t}">${icon("minus")}</button><input data-i="fit" data-k="${k}" type="number" inputmode="numeric" min="0" max="99" value="${x[k]}" aria-labelledby="fl${k}"><button type="button" class="ic" data-a="fit-step" data-v="${k}:1" aria-label="${L("أكثر", "More")}: ${t}">${icon("plus")}</button></div>`).join("")}</div>
+  <p class="mute fith">${L(`نحسب الريل ${hrs(g.reel)} مونتاج، والبوست ${hrs(g.post)}، وجلسة التصوير ${hrs(g.shoot)}`, `We count a reel as ${hrs(g.reel)} of editing, a post as ${hrs(g.post)}, and a shoot as ${hrs(g.shoot)}`)}${d.real.reel && d.real.post && d.real.shoot ? L("، من أعمالكم الحقيقية آخر ثلاثة أشهر.", ", from your real work in the last three months.") : L(". هذه تقديرات، وتصير من أعمالكم الحقيقية عندما يستعمل الفريق المؤقت.", ". Some of these are guesses. They become your real times as the team uses the timer.")} ${L(`لكل شخص ${d.cap} ساعة بالشهر. الأعمال خارج الباقات غير محسوبة.`, `Each person has ${d.cap} hours a month. Work outside the packages isn't counted.`)}</p></div><div id="fitr" data-tour="fit-answer">${answer(d)}</div></div>`;
+}
+const refit = () => { for (const [k] of ITEMS()) { const i = document.querySelector(`[data-i=fit][data-k=${k}]`); if (i && i !== document.activeElement) i.value = T.x[k]; } for (const b of document.querySelectorAll("[data-a=fit-pack]")) { const p = T.f.packages.find((y) => y.id === Number(b.dataset.v)); b.setAttribute("aria-pressed", String(["posts", "reels", "stories", "shoots"].every((k) => p[k] === T.x[k]))); } document.getElementById("fitr").innerHTML = answer(T.f); };
+A["fit-pack"] = (v) => { const { posts, reels, stories, shoots } = T.f.packages.find((p) => p.id === Number(v)); T.x = { posts, reels, stories, shoots }; refit(); };
+A["fit-step"] = (v) => { const [k, n] = v.split(":"); T.x[k] = Math.min(99, Math.max(0, T.x[k] + Number(n))); refit(); };
+I.fit = (el) => { T.x[el.dataset.k] = Math.min(99, Math.max(0, Math.round(Number(el.value)) || 0)); refit(); };
 
 /* ---- who is full and who is free ---- */
 const JOBQ = () => ({ editor: L("للمونتاج", "For editing"), designer: L("للتصميم", "For design"), photographer: L("للتصوير", "For shooting") });

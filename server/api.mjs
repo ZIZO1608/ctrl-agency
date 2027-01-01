@@ -15,6 +15,7 @@ import { calendarRoutes, WORK } from "./calendar.mjs";
 import { dailyRoutes } from "./daily.mjs";
 import { roundRoutes } from "./round.mjs";
 import { sheetRoutes } from "./sheet.mjs";
+import { marksRoutes } from "./marks.mjs";
 import { sessionRoutes } from "./sessions.mjs";
 import { aheadRoutes } from "./ahead.mjs";
 import { writerRoutes } from "./writer.mjs";
@@ -144,8 +145,9 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   const task = (c, i = id(c)) => { const t = row("tasks", i); if (t.deleted || (!can(c.user, "tasks") && t.assignee_id !== c.user.id)) throw nf(); return t; };
   const say = (t, u, body) => insert("comments", { task_id: t.id, user_id: u ? u.id : null, who: u ? u.name_en : cname(t.client_id), body, at: iso() });
   on("GET", "/api/tasks", "staff", (c) => { const w = can(c.user, "tasks") ? "1=1" : `t.assignee_id=${c.user.id}`; return { open: tasks(`${w} AND t.stage<4`), done: tasks(`${w} AND t.stage=4 AND t.done_at>=?`, addDays(local().date, -31)).reverse() }; });
+  const marks = marksRoutes({ on, db, broadcast, h: { row, id, task, can, no } });
   on("GET", "/api/tasks/:id", "staff", (c) => { const t = taskOut(task(c)); return can(c.user, "tasks") && t.client_id ? { ...t, portal: row("clients", t.client_id).portal } : t; });
-  const taskOut = (t) => ({ ...tasks("t.id=?", t.id)[0], plan_h: t.plan_min ? Math.round(t.plan_min / 60 * 100) / 100 : null, items: all("SELECT id,text,done,done_by FROM task_items WHERE task_id=? ORDER BY id", t.id), thread: all("SELECT id,user_id,who,body,at FROM comments WHERE task_id=? ORDER BY id", t.id), attached: all("SELECT id,name,mime,size,at,user_id,COALESCE(first_id,id) first,ver,old FROM files WHERE task_id=? ORDER BY COALESCE(first_id,id),ver", t.id), folders: t.client_id ? folders(t.client_id) : [], shoot: (t.shoot_id && one("SELECT id,title,date,place,shots FROM shoots WHERE id=?", t.shoot_id)) || null });
+  const taskOut = (t) => ({ ...tasks("t.id=?", t.id)[0], plan_h: t.plan_min ? Math.round(t.plan_min / 60 * 100) / 100 : null, items: all("SELECT id,text,done,done_by FROM task_items WHERE task_id=? ORDER BY id", t.id), marks: marks.list(t.id), thread: all("SELECT id,user_id,who,body,at FROM comments WHERE task_id=? ORDER BY id", t.id), attached: all("SELECT id,name,mime,size,at,user_id,COALESCE(first_id,id) first,ver,old FROM files WHERE task_id=? ORDER BY COALESCE(first_id,id),ver", t.id), folders: t.client_id ? folders(t.client_id) : [], shoot: (t.shoot_id && one("SELECT id,title,date,place,shots FROM shoots WHERE id=?", t.shoot_id)) || null });
   const taskIn = (b, u, t = null) => ({ title: V.str(b.title, "المهمة / Task", { max: 160, req: true }), kind: V.one(b.kind, KINDS, "النوع / Type", "other"), client_id: client(b.client_id, { req: false }), due: V.date(b.due, "التاريخ / Date"), notes: V.str(b.notes, "ملاحظات / Notes", { max: 4000 }), caption: V.str(b.caption, "النص / Caption", { max: 4000 }), ref_url: V.url(b.ref_url, "رابط الريفرنس / Reference link"), work_url: V.url(b.work_url, "رابط العمل / Work link"),
     ...(can(u, "tasks") ? { assignee_id: t && Number(b.assignee_id) === t.assignee_id ? t.assignee_id : person(b.assignee_id, "المسؤول / Assigned to"), in_package: b.in_package === undefined ? 1 : bool(b.in_package), ...(b.plan_h === undefined ? {} : planned(b.plan_h, t)) } : {}) });
   // hours typed in the form, minutes in the database. A new plan may remind the person again
@@ -384,11 +386,11 @@ export function makeApi({ db, form, auth, access, money, notes, jobs, leads, bro
   const files4 = (t) => all(`SELECT id,name,mime,ver FROM files WHERE task_id=? AND old=0 AND NOT ${NOTE} ORDER BY COALESCE(first_id,id)`, t.id), itemVer = (t, f = files4(t)) => ver(t.title, t.caption, t.work_url, f.map((x) => x.id));
   const aspects = (x) => ["communication", "timing", ...(x.posts ? ["posts"] : []), ...(x.reels ? ["reels"] : []), ...(x.shoots ? ["shooting"] : []), "flex"];
   on("GET", "/api/p/:token", "open", (c) => { const x = portal(c), m = rateMonth(x), r = one("SELECT * FROM ratings WHERE client_id=? AND month=?", x.id, m);
-    return { name: x.name, lang: x.lang, month: m, aspects: aspects(x), quota: { posts: x.posts, reels: x.reels }, done: (({ posts, reels }) => ({ posts, reels }))(doneIn(x.id, local().month)), rating: r ? cal.full(r) : null, calendars: cal.shownTo(x),
-      items: all("SELECT id,title,kind,caption,work_url FROM tasks WHERE client_id=? AND stage=3 AND deleted=0 ORDER BY due,id", x.id).map((t) => { const files = files4(t); return { ...t, files, v: itemVer(t, files) }; }), boards: call.boards(x) }; });
+    return { name: x.name, lang: x.lang, hue: x.id % 9, month: m, aspects: aspects(x), quota: { posts: x.posts, reels: x.reels }, done: (({ posts, reels }) => ({ posts, reels }))(doneIn(x.id, local().month)), rating: r ? cal.full(r) : null, calendars: cal.shownTo(x), story: T.story(x, prevMonth()) ? prevMonth() : null,
+      items: all("SELECT id,title,kind,caption,work_url FROM tasks WHERE client_id=? AND stage=3 AND deleted=0 ORDER BY due,id", x.id).map((t) => { const files = files4(t); return { ...t, files, marks: marks.list(t.id, true), v: itemVer(t, files) }; }), boards: call.boards(x) }; });
   const portalTask = (c, x) => { const t = one("SELECT * FROM tasks WHERE id=? AND client_id=? AND stage=3 AND deleted=0", id(c), x.id); if (!t) throw fail(409, "تم الرد على هذا العمل من قبل|This one was already answered"); return t; };
   on("POST", "/api/p/:token/items/:id/approve", "open", (c) => tx(() => { const t = portalTask(c, portal(c)); sameAs(c, itemVer(t)); stage(t, 4, null, "", "link"); return {}; }));
-  on("POST", "/api/p/:token/items/:id/change", "open", (c) => tx(() => { stage(portalTask(c, portal(c)), 1, null, V.str(c.b.note, "ما المطلوب تعديله / What to change", { max: 2000, req: true })); return {}; }));
+  on("POST", "/api/p/:token/items/:id/change", "open", (c) => tx(() => { const t = portalTask(c, portal(c)); stage(t, 1, null, marks.fromClient(t, c.b)); return {}; }));
   on("GET", "/api/p/:token/files/:id", "open", (c) => { const x = portal(c), f = row("files", id(c)); if (!call.forClient(x, f) && (f.old || one(`SELECT 1 FROM files WHERE id=? AND ${NOTE}`, f.id) || !one("SELECT 1 FROM tasks WHERE id=? AND client_id=? AND stage>=3 AND deleted=0", f.task_id, x.id))) throw nf(); return c.file(f); });
 
   /* ---- money ---- */

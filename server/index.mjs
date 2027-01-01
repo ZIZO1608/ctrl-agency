@@ -130,6 +130,7 @@ export function createApp({ dir, setupCode, publicUrl = "", secure = publicUrl.s
     if (p === "/") return page(req, res, "index.html");
     if (p === "/sw.js") { res.setHeader("Content-Type", TYPES[".js"]); res.setHeader("Cache-Control", "no-cache"); return res.end(SW); }
     if (/^\/c\/[\w-]{10,60}(\/(rate|calendar|shoot))?\/?$/.test(p)) return page(req, res, "client.html");
+    if (/^\/c\/[\w-]{10,60}\/story\/20\d\d-\d\d\/?$/.test(p)) return page(req, res, "story.html");
     if (/^\/s\/[\w-]{10,60}\/?$/.test(p)) return page(req, res, "sheet.html");
     const f = path.normalize(decodeURIComponent(p)).replace(/^[/\\]+/, ""); if (f.includes("..") || f.includes("\0") || !TYPES[path.extname(f)] || !fs.existsSync(path.join(PUB, f))) throw fail(404, "غير موجود|Not found");
     return page(req, res, f);
