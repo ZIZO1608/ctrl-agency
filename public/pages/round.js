@@ -73,12 +73,12 @@ P.round = {
   need: "tasks|clients|money", up: "#/today", topics: ["tasks", "shoots", "money", "clients", "round"], soft: true, title: () => L("جولة الصباح", "Morning round"), load: () => get("/round"),
   leave() { R.c = 0; },
   view(d, k) {
-    R.d = d; S.round = left(d).length > 0; if (!d.steps.includes(k) && k !== "end") k = left(d)[0] || "end"; R.k = k;
-    return `<nav class="rds" aria-label="${L("خطوات الجولة", "Steps of the round")}" data-tour="round-steps">${d.steps.map((x) => `<a href="#/round/${x}" class="${d.done.includes(x) ? "ok" : ""}" ${x === k ? 'aria-current="step"' : ""}><i>${d.done.includes(x) ? icon("check", "sm") : ""}</i><span>${NAME()[x]}</span></a>`).join("")}</nav>${V[k](d)}`;
+    R.d = d; S.round = left(d).length > 0; if (!d.steps.includes(k) && k !== "end") k = left(d)[0] || "end"; R.k = k; const nw = R.just; R.just = "";
+    return `<nav class="rds" aria-label="${L("خطوات الجولة", "Steps of the round")}" data-tour="round-steps">${d.steps.map((x) => `<a href="#/round/${x}" class="${d.done.includes(x) ? "ok" : ""} ${nw === x || (nw === "me" && d.done.includes(x)) ? "nw" : ""}" ${x === k ? 'aria-current="step"' : ""}><i>${d.done.includes(x) ? icon("check", "sm") : ""}</i><span>${NAME()[x]}</span></a>`).join("")}</nav>${V[k](d)}`;
   }
 };
 const to = (k) => { $("view").scrollTop = 0; return go(`#/round/${k}`); };
-A["rd-next"] = async (k) => { await post("/round", { key: k }); if (k === "me") toast(`${L("انتهت الجولة", "Round done")} ${clock(Date.now())}`); R.d.done.push(k); await to(k === "me" ? "end" : after(k)); };
+A["rd-next"] = async (k) => { await post("/round", { key: k }); R.just = k; R.d.done.push(k); await to(k === "me" ? "end" : after(k)); };
 A["rd-skip"] = (k) => to(after(k)); A["rd-go"] = (v) => { R.c = Number(v); return refresh.page(); };
 A["rd-seen"] = async (v) => {
   const l = R.l, i = l.findIndex((c) => c.id === Number(v)); await post("/round", { key: `c${v}` }); l[i].seen = true; const n = [...l.slice(i + 1), ...l.slice(0, i)].find((c) => !c.seen);

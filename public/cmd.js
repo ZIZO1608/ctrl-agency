@@ -40,18 +40,18 @@ function search(q) {
 }
 function draw() {
   const l = $("cmdl"); if (!l) return; C.rows = search($("cmdq").value); C.at = Math.min(C.at, Math.max(0, C.rows.length - 1)); let g = -1;
-  l.innerHTML = C.rows.map((x, i) => `${x.g !== g ? `<li class="gh" role="presentation">${G()[g = x.g]}</li>` : ""}<li role="option" id="cmd${i}" data-n="${i}" aria-selected="${i === C.at}">${x.pic}<span>${esc(x.t)}</span>${x.s ? `<small>${x.s}</small>` : ""}${x.key ? `<kbd class="kn" aria-hidden="true">${x.key}</kbd>` : ""}</li>`).join("") || `<li class="gh">${L("لا توجد نتيجة. جرّب اسم زبون أو مهمة.", "Nothing found. Try a client or a task.")}</li>`; mark1();
-  $("cmdq").setAttribute("aria-expanded", String(!!C.rows.length)); $("cmds").textContent = !$("cmdq").value ? "" : C.rows.length ? L(`النتائج: ${C.rows.length}`, `Results: ${C.rows.length}`) : L("لا توجد نتيجة", "Nothing found");
+  l.innerHTML = C.rows.map((x, i) => `${x.g !== g ? `<li class="gh" role="presentation">${G()[g = x.g]}</li>` : ""}<li role="option" id="cmd${i}" data-n="${i}" aria-selected="${i === C.at}">${x.pic}<span>${esc(x.t)}</span>${x.s ? `<small>${x.s}</small>` : ""}${x.key ? `<kbd class="kn" aria-hidden="true">${x.key}</kbd>` : ""}</li>`).join("") || `<li class="gh">${C.wait > 0 ? L("نبحث في المهام والملاحظات...", "Looking in tasks and notes...") : L("لا توجد نتيجة. جرّب اسم زبون أو مهمة.", "Nothing found. Try a client or a task.")}</li>`; mark1();
+  $("cmdq").setAttribute("aria-expanded", String(!!C.rows.length)); $("cmds").textContent = !$("cmdq").value ? "" : C.rows.length ? L(`النتائج: ${C.rows.length}`, `Results: ${C.rows.length}`) : C.wait > 0 ? "" : L("لا توجد نتيجة", "Nothing found");
 }
 function mark1() { $("cmdl").querySelectorAll("[role=option]").forEach((e, i) => { e.setAttribute("aria-selected", i === C.at); if (i === C.at) e.scrollIntoView({ block: "nearest" }); }); $("cmdq").setAttribute("aria-activedescendant", C.rows.length ? `cmd${C.at}` : ""); }
 async function run(i) { const x = C.rows[i]; if (!x) return; $("cmd").close(); await x.run(); }
 export function find(pages) {
   const d = $("cmd"); if (!S.boot || d.open || $("dlg").open || $("ask").open || document.body.classList.contains("plain")) return;
-  const mine = C.all = base(pages).map((x) => ({ ...x, p: plain(x.k) })); C.at = 0;
+  const mine = C.all = base(pages).map((x) => ({ ...x, p: plain(x.k) })); C.at = 0; C.wait = 2; const got = () => { if (C.all !== mine) return; C.wait--; if ($("cmdq") && $("cmdq").value) draw(); };
   d.innerHTML = `<div class="cq">${icon("search")}<input id="cmdq" type="text" role="combobox" aria-expanded="true" aria-controls="cmdl" aria-autocomplete="list" autocomplete="off" spellcheck="false" enterkeyhint="go" placeholder="${L("زبون، مهمة، ملاحظة أو صفحة", "A client, task, note or page")}" aria-label="${L("بحث", "Search")}"><button type="button" class="ic" id="cmdx" aria-label="${L("إغلاق", "Close")}">${icon("x")}</button></div><ul id="cmdl" role="listbox" aria-label="${L("النتائج", "Results")}"></ul><p class="sr" role="status" id="cmds"></p>`;
   d.showModal(); draw(); $("cmdq").focus();
-  get("/tasks").then((r) => { if (!d.open || C.all !== mine) return; C.all.push(...[...r.open, ...r.done].map((t) => ({ g: 4, pic: tmark(t), t: t.title, s: t.stage === 4 ? STAGE()[4] : `${STAGE()[t.stage]}${L("، ", ", ")}${day(t.due)}`, p: plain(`${t.title} ${t.client || ""}`), run: () => go(`#/task/${t.id}`) }))); if ($("cmdq").value) draw(); }).catch(() => {});
-  get("/notes").then((r) => { if (!d.open || C.all !== mine) return; C.all.push(...r.map((n) => ({ g: 5, pic: `<i class="mk n">${icon(n.share === "me" ? "lock" : "notebook-pen", "sm")}</i>`, t: n.title || n.text.split("\n")[0].slice(0, 80) || L("ملاحظة", "Note"), s: "", p: plain(`${n.title} ${n.text} ${n.tag}`), run: () => go(`#/note/${n.id}`) }))); if ($("cmdq").value) draw(); }).catch(() => {});
+  get("/tasks").then((r) => { if (!d.open || C.all !== mine) return; C.all.push(...[...r.open, ...r.done].map((t) => ({ g: 4, pic: tmark(t), t: t.title, s: t.stage === 4 ? STAGE()[4] : `${STAGE()[t.stage]}${L("، ", ", ")}${day(t.due)}`, p: plain(`${t.title} ${t.client || ""}`), run: () => go(`#/task/${t.id}`) }))); }).catch(() => {}).finally(got);
+  get("/notes").then((r) => { if (!d.open || C.all !== mine) return; C.all.push(...r.map((n) => ({ g: 5, pic: `<i class="mk n">${icon(n.share === "me" ? "lock" : "notebook-pen", "sm")}</i>`, t: n.title || n.text.split("\n")[0].slice(0, 80) || L("ملاحظة", "Note"), s: "", p: plain(`${n.title} ${n.text} ${n.tag}`), run: () => go(`#/note/${n.id}`) }))); }).catch(() => {}).finally(got);
 }
 export function wire(onRun) {
   const d = $("cmd");

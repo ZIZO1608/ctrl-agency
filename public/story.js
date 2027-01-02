@@ -55,7 +55,7 @@ const A = {
   }
 };
 const start = () => { document.documentElement.lang = S.lang; document.documentElement.dir = S.lang === "ar" ? "rtl" : "ltr"; document.title = `${d.name} · ${month(m)}`; l = build(); show(Math.min(i, l.length - 1)); };
-document.addEventListener("click", async (e) => { const b = e.target.closest("[data-a]"); if (b) { if (b.dataset.busy) return; b.dataset.busy = 1; try { await A[b.dataset.a](); } catch (x) { toast(x.message); } delete b.dataset.busy; return; }
+document.addEventListener("click", async (e) => { const b = e.target.closest("[data-a]"); if (b) { if (b.dataset.busy) return; b.dataset.busy = 1; b.setAttribute("aria-busy", "true"); try { await A[b.dataset.a](); } catch (x) { toast(x.message, 1); } b.removeAttribute("aria-busy"); delete b.dataset.busy; return; }
   // a tap on the side it reads towards goes on, the other side goes back. Not at the end, where the buttons are
   if (d && e.target.closest(".yg") && i < l.length - 1 && !held) { const r = e.clientX / innerWidth, fwd = S.lang === "ar" ? r < 0.7 : r > 0.3; show(fwd ? i + 1 : i - 1); } });
 let held = false, press = 0;

@@ -6,6 +6,7 @@ import "/when.js";
 import { find, wire } from "/cmd.js";
 import { keys, num } from "/keys.js";
 import { has, now } from "/out.js";
+import { shape, marks, slide } from "/soft.js";
 import { D, door, doors, keyIn, linkIn, openLink } from "/door.js";
 import "/pages/work.js";
 import { controls } from "/pages/time.js";
@@ -31,7 +32,7 @@ const lang = () => { document.documentElement.lang = S.lang; document.documentEl
 const plain = (on) => document.body.classList.toggle("plain", on);
 
 /* ---- before login: the screens are in door.js ---- */
-D.clear = shut; D.lang = lang; D.step = () => { history.replaceState({ i: nav.i }, "", location.href); step(location.href); };
+D.clear = () => { shut(); ready($("view")); }; D.lang = lang; D.step = () => { history.replaceState({ i: nav.i }, "", location.href); step(location.href); };
 D.fail = (e) => { if (e.code === "login") return; D.at = ""; door(`<p class="dnote">${esc(e.message)}</p>${btn("reload", "", L("جرّب مرة ثانية", "Try again"), "p")}`, "CTRL"); };
 hooks.login = () => { V.seq++; if (!S.boot && D.at !== "change" && document.body.classList.contains("plain")) return; P.note.leave(); P.notes.leave(); P.note.out(); S.boot = null; V.page = V.data = null; V.base = ""; S.vd = false; nav.own = nav.want = false; stopLive(); if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage("forget"); endTour(); if ($("cmd").open) $("cmd").close(); doors("login"); };
 /* a running tour, or its menu, goes away with the login and with the Back button */
@@ -49,7 +50,7 @@ async function enter() {
   const st = await get("/state");
   if (st.setup) return doors("setup"); if (!st.user) { forget(); return doors("login"); };
   S.lang = st.user.lang; lang(); if (st.user.must_change) return doors("change");
-  await refresh.boot(); D.used = true; plain(false); $("view").className = "view"; live(); await start(); route(); resub(); try { if (sessionStorage.getItem("siteTour.run")) tourOn().catch(() => {}); } catch {}
+  await refresh.boot(); D.used = true; plain(false); $("view").className = "view"; $("view").innerHTML = ""; live(); await start(); resub(); await Promise.race([route(), new Promise((ok) => setTimeout(ok, 1500))]); try { if (sessionStorage.getItem("siteTour.run")) tourOn().catch(() => {}); } catch {}
 }
 
 /* a phone that already allowed notifications keeps getting them after a new login */
@@ -68,8 +69,8 @@ const myself = (cur, c) => `<a class="${c}" href="#/person/${S.boot.user.id}" ${
 function frame() {
   if (!S.boot) return; const cur = here(), it = items(), side = $("side");
   const html = `<a class="brand" href="#/today" aria-label="CTRL, ${L("اليوم", "Today")}"><span class="logo">CTRL</span></a><nav data-tour="menu" aria-label="${L("القائمة", "Menu")}">${nav1(it, cur)}</nav><div class="mefoot"><button type="button" class="nav" data-a="tour">${icon("compass")}<span>${L("جولة تعريفية", "Take the tour")}</span></button>${myself(cur, "nav")}</div>`;
-  if (side.dataset.h !== html) { const f = side.contains(document.activeElement) && document.activeElement.getAttribute("href"); side.dataset.h = html; side.innerHTML = html; const e = f && side.querySelector(`[href="${f}"]`); if (e) e.focus(); }
-  $("bot").dataset.tour = "bottom"; $("bot").innerHTML = nav1(it.slice(0, 4), cur, "") + `<button type="button" data-a="more" data-tour="more" ${it.slice(4).some((x) => x[0] === cur) || cur === "person" ? 'aria-current="page"' : ""}>${icon("menu")}<span>${L("القائمة", "Menu")}</span></button>`;
+  if (side.dataset.h !== html) { const f = side.contains(document.activeElement) && document.activeElement.getAttribute("href"); const was = marks(side); side.dataset.h = html; side.innerHTML = html; slide(side, was); const e = f && side.querySelector(`[href="${f}"]`); if (e) e.focus(); }
+  const was1 = marks($("bot")); $("bot").dataset.tour = "bottom"; $("bot").innerHTML = nav1(it.slice(0, 4), cur, "") + `<button type="button" data-a="more" data-tour="more" ${it.slice(4).some((x) => x[0] === cur) || cur === "person" ? 'aria-current="page"' : ""}>${icon("menu")}<span>${L("القائمة", "Menu")}</span></button>`; slide($("bot"), was1);
 }
 A.more = () => { const cur = here(); dlg(`<span class="logo">CTRL</span>`, `<nav aria-label="${L("القائمة", "Menu")}">${nav1(items(), cur, "mi")}</nav><div class="mf"><button type="button" class="mi" data-a="tour">${icon("compass")}<span>${L("جولة تعريفية", "Take the tour")}</span></button>${inApp() ? "" : `<a class="mi" href="#/install">${icon("download")}<span>${L("تنزيل التطبيق", "Install the app")}</span></a>`}<a class="mi" href="#/me">${icon("shield-check")}<span>${L("حسابي والأمان", "My account and security")}</span></a>${myself(cur, "mi")}</div>`, { cls: "menu" }); };
 /* the tour is a separate file, fetched when someone opens it or when it goes on after a language change */
@@ -151,39 +152,43 @@ addEventListener("popstate", async () => {
 });
 addEventListener("click", (e) => {
   const a = e.target.closest && e.target.closest('a[href^="#/"]'); if (!a || a.dataset.a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
-  e.preventDefault(); go(a.getAttribute("href"));
+  e.preventDefault(); const h = a.getAttribute("href"); if (isOver(h)) a.setAttribute("aria-busy", "true"); Promise.resolve(go(h)).finally(() => a.removeAttribute("aria-busy"));
 });
 async function route() {
   if (!S.boot || renew()) return; const [name, ...args] = parse(), pop = P[name] && P[name].over;
   if (pop) {                                  // a task or a shoot opens over the screen you were on
     const h = location.hash; if (!V.page) { V.base = pop; V.args = []; history.replaceState({ i: nav.i }, "", back()); step(h); await draw(true); if (location.hash !== h) return; }
-    nav.own = true; try { await P[name].open(args); } catch (e) { if (e.code !== "login" && location.hash === h) { toast(e.message); if ($("dlg").open) shut(); else hooks.closed(); } }
+    nav.own = true; try { await P[name].open(args); } catch (e) { if (e.code !== "login" && location.hash === h) { toast(e.message, 1); if ($("dlg").open) shut(); else hooks.closed(); } }
     return;
   }
   const pg = P[name]; if (!pg || !mayGo(location.hash)) { history.replaceState({ i: nav.i }, "", pg && args.length && mayGo(`#/${name}`) ? `#/${name}` : "#/today"); return route(); }
   if (V.page && V.page !== pg && V.page.leave) V.page.leave();
   const same = V.base === name && V.args.join() === args.join() && V.page; V.base = name; V.args = args; await draw(!same);
 }
+// the page you leave stays for a blink. Only a slow one shows the shape of the next
+let skel = 0, half = false; const ready = (view) => { half = false; clearTimeout(skel); view.inert = false; };
 async function draw(top, live = false) {
   const pg = P[V.base], seq = ++V.seq, view = $("view"), soft = top && pg.soft && V.page === pg && V.data; V.page = pg; frame();
-  if (soft) top = false; else if (top) { V.data = null; S.vd = false; view.className = "view"; view.innerHTML = `<div class="wait" role="status"><span class="sr">${L("لحظة...", "Loading...")}</span><i></i><i></i><i></i></div>`; $("top").innerHTML = `<h1>${pg.title(V.args)}</h1>`; }
+  if (soft) top = false; else if (!top && half) top = true;   // news came while the page was still opening: this load opens it instead
+  else if (top) { half = true; V.data = null; S.vd = false; clearTimeout(skel); view.inert = true; const at = V.base; skel = setTimeout(() => { view.className = "view"; view.scrollTop = 0; view.innerHTML = shape(at); }, view.childElementCount ? 180 : 0); $("top").innerHTML = `<h1>${pg.title(V.args)}</h1>`; }
   try {
-    const data = await pg.load(...V.args); if (seq !== V.seq || (live && S.vd)) return; V.data = data;
+    const data = await pg.load(...V.args); if (seq !== V.seq || (live && S.vd)) return; V.data = data; if (top) ready(view);
     // what you typed into a form on the page stays when something else on the page changes
     const kept = top ? [] : [...view.querySelectorAll("form[data-touched]")].filter((x) => x !== S.sending).map((x) => [x.dataset.f, x.dataset.req, [...x.elements].map((e) => [e.name, e.type === "checkbox" ? e.checked : e.value])]);
     const y = view.scrollTop, f = document.activeElement, key = !top && f && view.contains(f) && (f.id || (f.dataset && f.dataset.a && `[data-a="${f.dataset.a}"][data-v="${CSS.escape(f.dataset.v || "")}"]`));
     if (!top && pg.patch && pg.patch(data)) return head(pg, data);
-    view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); fit(view); head(pg, data); tick(); if (pg.after) pg.after(data, V.args);
+    const was = marks(view); view.className = `view ${pg.cls || ""} ${top ? "in" : ""}`; view.innerHTML = pg.view(data, ...V.args); fit(view); slide(view, was); head(pg, data); tick(); if (pg.after) pg.after(data, V.args);
     for (const [n, req, l] of kept) { const x = view.querySelector(`form[data-f="${n}"]`); if (!x || x.elements.length !== l.length) continue; x.dataset.touched = 1; if (req) x.dataset.req = req; l.forEach(([k, v], i) => { const e = x.elements[i]; if (e.name !== k || e.type === "file") return; if (e.type === "checkbox") e.checked = v; else e.value = v; }); }
     if (!top) S.vd = !!view.querySelector("form[data-touched]:not([data-f=lead-find])");
-    view.scrollTop = top ? 0 : y; const tb = view.querySelector(".tabs [aria-current]"); if (tb && tb.parentElement.scrollWidth > tb.parentElement.clientWidth) tb.scrollIntoView({ block: "nearest", inline: "center" }); if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }
-  } catch (e) { if (seq !== V.seq || e.code === "login") return; if (!(e instanceof Oops)) report(e); if (top || !V.data) view.innerHTML = `<div class="ask1"><div><b>${esc(e instanceof Oops ? e.message : L("حدث خطأ بهذه الصفحة", "Something went wrong on this page"))}</b></div>${btn("again", "", L("جرّب مرة ثانية", "Try again"), "p")}</div>`; else if (soft || e.code !== "offline") toast(e.message); }
+    view.scrollTop = top ? 0 : y; if (top) $("top").classList.remove("sc"); const tb = view.querySelector(".tabs [aria-current]"); if (tb && tb.parentElement.scrollWidth > tb.parentElement.clientWidth) tb.scrollIntoView({ block: "nearest", inline: "center" }); if (key) { const k = key[0] === "[" ? view.querySelector(key) : $(key); if (k) k.focus({ preventScroll: true }); }
+  } catch (e) { if (seq !== V.seq || e.code === "login") return; if (!(e instanceof Oops)) report(e); ready(view); if (top || !V.data) view.className = "view", view.innerHTML = `<div class="ask1"><div><b>${esc(e instanceof Oops ? e.message : L("حدث خطأ بهذه الصفحة", "Something went wrong on this page"))}</b></div>${btn("again", "", L("جرّب مرة ثانية", "Try again"), "p")}</div>`; else if (soft || e.code !== "offline") toast(e.message, 1); }
 }
 // the tab is behind another one: only the numbers change, the rest is loaded when someone looks
 const later = (chat) => { if (!S.boot) return; if (chat) S.boot.chat = (S.boot.chat || 0) + 1; else S.boot.unread++; frame(); bell(); tick(); };
 let bellN = 0;
+$("view").addEventListener("scroll", () => $("top").classList.toggle("sc", $("view").scrollTop > 4), { passive: true });
 now.page = () => [V.page, V.data, V.args];
-function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}${!pg.own && has(pg, data, V.args) ? `<button type="button" class="ic outb" data-a="out" data-tour="export" aria-label="${L("تصدير Excel أو PDF أو صورة", "Export to Excel, PDF or a picture")}" title="${L("تصدير Excel أو PDF أو صورة", "Export to Excel, PDF or a picture")}">${icon("file-down")}</button>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i></i></button></div>`; fit($("top")); bell(); }
+function head(pg, data) { const t = pg.title(V.args, data), tools = pg.tools ? pg.tools(data, ...V.args) : ""; document.title = `${String(t).replace(/<[^>]+>/g, "")} · CTRL`; $("top").innerHTML = `${pg.up ? `<a class="ic back" href="${pg.up}" aria-label="${L("رجوع", "Back")}">${icon("chevron-left", "flip")}</a>` : ""}<h1>${t}</h1><div class="topend"><button type="button" class="find" data-a="find" data-tour="find" aria-label="${L("بحث", "Search")}">${icon("search")}<span>${L("بحث", "Search")}</span><kbd dir="ltr">${KEY}</kbd></button>${tools ? `<span class="tls" data-tour="tools">${tools}</span>` : ""}${!pg.own && has(pg, data, V.args) ? `<button type="button" class="ic outb" data-a="out" data-tour="export" aria-label="${L("تصدير Excel أو PDF أو صورة", "Export to Excel, PDF or a picture")}" title="${L("تصدير Excel أو PDF أو صورة", "Export to Excel, PDF or a picture")}">${icon("file-down")}</button>` : ""}<button type="button" class="ic" data-a="bell" id="bell" data-tour="bell" aria-label="${L("الإشعارات", "Notifications")}">${icon("bell")}<i dir="ltr"></i></button></div>`; fit($("top")); bell(); }
 function bell() { bellN = S.boot.unread; const b = $("bell"); if (b) { b.classList.toggle("on", bellN > 0); b.querySelector("i").textContent = bellN > 9 ? "9+" : bellN || ""; } }
 refresh.page = () => draw(false);
 A.bell = async () => {
@@ -222,7 +227,7 @@ addEventListener("online", () => { topics.add("*"); flush(); });
 /* ---- one listener for every button, form and field ---- */
 async function run(el, fn) {
   if (el.dataset.busy) return; el.dataset.busy = 1; el.setAttribute("aria-busy", "true");
-  try { await fn(); } catch (e) { if (e.code !== "login") { toast(e instanceof Oops ? e.message : L("حدث خطأ", "Something went wrong")); if (!(e instanceof Oops)) report(e); } } finally { delete el.dataset.busy; el.removeAttribute("aria-busy"); }
+  try { await fn(); } catch (e) { if (e.code !== "login") { toast(e instanceof Oops ? e.message : L("حدث خطأ", "Something went wrong"), 1); if (!(e instanceof Oops)) report(e); } } finally { delete el.dataset.busy; el.removeAttribute("aria-busy"); }
 }
 const leave = async () => !S.dirty || (await ask(L("إغلاق بدون حفظ؟", "Close without saving?"), L("إغلاق", "Close")));
 A.leave = leave; A.close = async () => { if (await leave()) shut(); };
@@ -237,7 +242,7 @@ $("dlg").addEventListener("cancel", (e) => { e.preventDefault(); if (!$("ask").o
 document.addEventListener("submit", (e) => {
   const f = e.target; if (!f.dataset.f) return; e.preventDefault(); const er = f.querySelector(".err"), b = f.querySelector("button.p") || f; if (er) er.hidden = true;
   const bad = [...f.elements].find((x) => x.willValidate && !x.checkValidity());
-  const show = (m, x) => { if (er) { er.textContent = m; er.hidden = false; } else toast(m); if (x) { x.setAttribute("aria-invalid", "true"); x.focus({ preventScroll: true }); x.scrollIntoView({ block: "center" }); } };
+  const show = (m, x) => { if (er) { er.textContent = m; er.hidden = false; } else toast(m, 1); if (x) { x.setAttribute("aria-invalid", "true"); x.focus({ preventScroll: true }); x.scrollIntoView({ block: "center" }); } };
   for (const x of f.querySelectorAll("[aria-invalid]")) x.removeAttribute("aria-invalid");
   if (bad) { const l = bad.labels && bad.labels[0] ? bad.labels[0].textContent : ""; return show(bad.validity.valueMissing ? L(`مطلوب: ${l}`, `Needed: ${l}`) : bad.validity.tooShort ? L(`قصير جداً: ${l}`, `Too short: ${l}`) : L(`غير صحيح: ${l}`, `Not valid: ${l}`), bad); }
   const d = {}, fd = new FormData(f); for (const k of new Set(fd.keys())) d[k.replace("[]", "")] = k.endsWith("[]") ? fd.getAll(k) : fd.get(k); for (const x of f.querySelectorAll('input[type=checkbox]')) { const k = x.name.replace("[]", ""); if (x.name.endsWith("[]")) d[k] ||= []; else if (x.name) d[k] = x.checked ? 1 : 0; }
@@ -251,10 +256,10 @@ const once = "select,input[type=file],input[type=checkbox]"; document.addEventLi
 document.addEventListener("keydown", (e) => { if (e.target.dataset && e.target.dataset.enter && e.key === "Enter" && !e.shiftKey && !e.isComposing && matchMedia("(pointer:fine)").matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 /* moving a task by dragging its card */
 let dg = null;
-document.addEventListener("dragstart", (e) => { const c = e.target.closest && e.target.closest("[data-drag]"); if (c) { dg = c.dataset.drag; e.dataTransfer.setData("text/plain", dg); } });
+document.addEventListener("dragstart", (e) => { const c = e.target.closest && e.target.closest("[data-drag]"); if (c) { dg = c.dataset.drag; e.dataTransfer.setData("text/plain", dg); requestAnimationFrame(() => c.classList.add("drag")); } });
 document.addEventListener("dragover", (e) => { const c = e.target.closest("[data-stage]"); document.querySelectorAll(".over1").forEach((x) => x !== c && x.classList.remove("over1")); if (c && dg) { e.preventDefault(); c.classList.add("over1"); } });
-document.addEventListener("drop", (e) => { const c = e.target.closest("[data-stage]"); document.querySelectorAll(".over1").forEach((x) => x.classList.remove("over1")); if (c && dg) { e.preventDefault(); const v = `${dg}:${c.dataset.stage}`; run(c, () => A.move(v)); } dg = null; });
-document.addEventListener("dragend", () => { dg = null; });
+document.addEventListener("drop", (e) => { const c = e.target.closest("[data-stage]"); document.querySelectorAll(".over1").forEach((x) => x.classList.remove("over1")); if (c && dg) { e.preventDefault(); const v = `${dg}:${c.dataset.stage}`, k = document.querySelector(".card.drag"), h = c.querySelector(":scope>h2"), from = k && k.parentElement, next = k && k.nextSibling; if (k && h) h.after(k); run(k || c, async () => { try { await A.move(v); } catch (x) { if (from && from.isConnected) from.insertBefore(k, next && next.parentElement === from ? next : null); throw x; } finally { refresh.page(); } }); } dg = null; });
+document.addEventListener("dragend", () => { dg = null; for (const x of document.querySelectorAll(".drag")) x.classList.remove("drag"); });
 
 /* ---- problems on a screen are recorded for the developer page ---- */
 const seen = new Set();
@@ -265,4 +270,4 @@ addEventListener("error", (e) => report(e.error || e)); addEventListener("unhand
 let newer = false;
 function renew() { if (!newer || S.sends || S.rec || $("dlg").open || S.dirty || S.vd || $("ask").open || $("cmd").open || S.tour || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value)) return false; newer = false; location.reload(); return true; }
 if ("serviceWorker" in navigator) { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) { newer = true; if (document.hidden) renew(); } }); navigator.serviceWorker.register("/sw.js").catch(() => {}); setInterval(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {}), 30 * 60e3); navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) go(e.data.go); if (e.data && e.data.ping) ping(e.data.ping, later); }); }
-lang(); enter().catch(D.fail); A.reload = () => location.reload();
+lang(); enter().catch(D.fail).finally(() => window.opened && window.opened()); A.reload = () => location.reload();

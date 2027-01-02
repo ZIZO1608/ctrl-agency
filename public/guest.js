@@ -21,6 +21,6 @@ async function draw() {
   paint(); if (!document.hidden) api("POST", `${url}/seen`).catch(() => {});
 }
 const A = { again: draw, lang() { S.lang = S.lang === "ar" ? "en" : "ar"; paint(); }, async coming(v) { if (v === "no" && !(await ask(L("نخبرهم أنك لا تستطيع الحضور؟", "Tell them you can't come?"), L("أخبرهم", "Tell them")))) return; await api("POST", `${url}/coming`, { say: v }); toast(v === "yes" ? L("شكراً، تم التأكيد", "Thanks, confirmed") : L("وصلهم الخبر", "They were told")); await draw(); } };
-document.addEventListener("click", async (e) => { const b = e.target.closest("[data-a]"); if (!b || b.dataset.busy) return; b.dataset.busy = 1; try { await A[b.dataset.a](b.dataset.v); } catch (x) { toast(x.message); } delete b.dataset.busy; });
+document.addEventListener("click", async (e) => { const b = e.target.closest("[data-a]"); if (!b || b.dataset.busy) return; b.dataset.busy = 1; b.setAttribute("aria-busy", "true"); try { await A[b.dataset.a](b.dataset.v); } catch (x) { toast(x.message, 1); } b.removeAttribute("aria-busy"); delete b.dataset.busy; });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("ask").open) draw(); });
 draw();

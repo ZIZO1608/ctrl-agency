@@ -122,6 +122,8 @@ export const count = (n, one, two, few, many, en, ens) => L(n === 1 ? one : n ==
 export const btn = (a, v, x, c = "", ex = "") => `<button type="button" class="btn ${c}" data-a="${a}" data-v="${esc(v)}" ${ex}>${x}</button>`;
 export const ib = (a, v, ic, label, c = "") => `<button type="button" class="ic ${c}" data-a="${a}" data-v="${esc(v)}" aria-label="${esc(label)}" title="${esc(label)}">${icon(ic)}</button>`;
 export const kv = (a, b) => `<div class="kv"><span>${a}</span><span>${b}</span></div>`;
+/* a whole page with nothing on it yet: what it is for, and the one thing to do */
+export const blank = (ic, title, text, act = "") => `<div class="blk"><span class="bp">${icon(ic)}</span><b>${title}</b><p>${text}</p>${act}</div>`;
 export const none = (t) => `<li class="r mute">${t}</li>`;
 export const list = (rows, empty) => `<ul class="list">${rows.length ? rows.join("") : none(empty)}</ul>`;
 export const opts = (a, v) => a.map(([k, x]) => `<option value="${esc(k)}"${String(k) === String(v ?? "") ? " selected" : ""}>${esc(x)}</option>`).join("");
@@ -152,7 +154,7 @@ export const wa = (phone, text) => { let p = String(phone || "").replace(/[^\d+]
 export const site = () => (S.boot && S.boot.url) || location.origin;
 
 /* ---- messages and dialogs ---- */
-let tt; export const toast = (m) => { const t = $("toast"); t.innerHTML = `<i></i>${esc(m)}`; t.classList.add("on"); if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } /* above an open dialog */ clearTimeout(tt); tt = setTimeout(() => { t.classList.remove("on"); if (t.hidePopover && t.matches(":popover-open")) t.hidePopover(); }, 4500); };
+let tt; export const toast = (m, bad) => { const t = $("toast"); t.innerHTML = `<i class="${bad ? "no" : ""}">${icon(bad ? "x" : "check", "sm")}</i>${esc(m)}`; t.classList.add("on"); if (t.showPopover) { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } /* above an open dialog */ clearTimeout(tt); tt = setTimeout(() => { t.classList.remove("on"); if (t.hidePopover && t.matches(":popover-open")) t.hidePopover(); }, 4500); };
 let lastFocus = null;
 export function dlg(title, html, { wide = false, tools = "", cls = "" } = {}) {
   const d = $("dlg"), next = d.open; if (!next) lastFocus = document.activeElement;
@@ -160,13 +162,14 @@ export function dlg(title, html, { wide = false, tools = "", cls = "" } = {}) {
   fit(d); S.dirty = false; S.pop = ""; if (!d.open) d.showModal(); hooks.opened(); d.scrollTop = 0; if (next) $("dt").focus({ preventScroll: true });   // the next step of an open window is read out too
 }
 export const closed = { fn: null };
-export function shut() { const d = $("dlg"), was = d.open; if (was) d.close(); d.innerHTML = ""; S.dirty = false; if (was) hooks.closed(); if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }
+export function shut() { const d = $("dlg"), was = d.open; if (was) { d.close(); // it slides away, and nothing in it answers any more
+    for (const e of d.querySelectorAll("[id]:not(#ping,#ping *)")) e.removeAttribute("id"); for (const v of d.querySelectorAll("video,audio")) v.pause(); const old = d.firstChild; setTimeout(() => { if (!d.open && d.firstChild === old) d.innerHTML = ""; }, 200); } else d.innerHTML = ""; S.dirty = false; if (was) hooks.closed(); if (closed.fn) { const f = closed.fn; closed.fn = null; f(); } if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }
 export const form = (name, html, ok, more = "") => `<form data-f="${name}" novalidate>${html}<p class="err" role="alert" hidden></p><div class="acts"><button class="btn p">${ok}</button>${more}</div></form>`;
 /* yes/no question; with `reason` it also asks for a sentence and returns it */
 export function ask(text, ok, { reason = "", danger = false, max = 300, v = "", keep = null } = {}) {
   return new Promise((done) => {
     const d = $("ask"); d.innerHTML = `<form method="dialog"><h2 id="at">${text}</h2>${reason ? `<div class="fld"><label for="ar">${reason}</label><textarea id="ar" rows="${max > 300 ? 4 : 2}" maxlength="${max}" dir="auto" required>${esc(v)}</textarea></div>` : ""}<div class="acts"><button value="y" class="btn ${danger ? "danger" : "p"}">${ok}</button><button value="" class="btn" formnovalidate>${L("رجوع", "Back")}</button></div></form>`;
-    d.onclose = () => { const r = reason && $("ar") ? $("ar").value.trim() : true; const y = d.returnValue === "y"; d.innerHTML = ""; done(y ? r : false); };
+    d.onclose = () => { const r = reason && $("ar") ? $("ar").value.trim() : true; const y = d.returnValue === "y", old = d.firstChild; for (const e of d.querySelectorAll("[id]")) e.removeAttribute("id"); setTimeout(() => { if (!d.open && d.firstChild === old) d.innerHTML = ""; }, 200); done(y ? r : false); };
     d.returnValue = ""; d.showModal(); if (keep && $("ar")) $("ar").oninput = (e) => keep(e.target.value);
   });
 }
